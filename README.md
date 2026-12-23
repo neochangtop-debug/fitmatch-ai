@@ -17,4 +17,4 @@
 ## 몸에 맞춰 입히기
 
 `fit.js`가 전신사진의 관절 위치에 맞춰 상의와 하의 사진을 휘어 입힙니다. 계산은 모두 기기 안에서 합니다.
-몸 위치는 `mp/`의 MediaPipe Tasks Vision 1.5.0(Apache-2.0, `mp/LICENSE`)으로 찾고, 처음 쓸 때 한 번만 내려받습니다.
+몸 위치와 옷 윤곽(배경 지우기)은 `mp/v2/`의 MediaPipe Tasks Vision 0.10.14(Apache-2.0, `mp/LICENSE`)로 찾고, 처음 쓸 때 한 번만 내려받습니다.

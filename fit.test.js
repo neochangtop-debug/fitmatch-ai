@@ -20,3 +20,21 @@ test('실측이 큰 옷은 더 넓고 길게 나온다', () => {
 test('밑단 점을 옮기면 그만큼 따라온다', () => { const go = move => Fit.wear(photo, body, [{ kind: 'top', im: tee, m: {}, move }]).handles.top.Hl; const a = go({}), b = go({ Hl: [-20, 30] }); assert.ok(Math.abs(b[0] - a[0] + 20) < 1 && Math.abs(b[1] - a[1] - 30) < 1); });
 test('바지는 발목 근처까지 내려온다', () => { const r = Fit.wear(photo, body, [{ kind: 'bottom', im: jeans, m: {}, move: {} }]); assert.ok(Math.abs(r.handles.bottom.Bl[1] - 860) < 45, String(r.handles.bottom.Bl)); });
 test('빈 사진과 옆모습은 오류 없이 거른다', () => { const r = Fit.wear(photo, body, [{ kind: 'top', im: picture(100, 100, () => false), m: {}, move: {} }]); assert.deepStrictEqual(r.failed, ['top']); const s = pts.map(p => [...p]); s[11] = [365, 210, 1]; s[12] = [355, 210, 1]; assert.strictEqual(Fit.body(s, mask, W, H, prof), null); });
+test('기울어진 옷을 바로 세운다', () => {
+  const t = 12 * Math.PI / 180, tilted = picture(560, 600, (x, y) => { const X = (x - 280) * Math.cos(t) + (y - 300) * Math.sin(t) + 200, Y = -(x - 280) * Math.sin(t) + (y - 300) * Math.cos(t) + 220; return (X > 100 && X < 300 && Y > 10 && Y < 430) || (Y > 20 && Y < 130 && X > 20 && X < 380); });
+  const u = Fit.upright(tilted); assert.ok(Math.abs(u.width - 360) < 14 && Math.abs(u.height - 420) < 14, u.width + 'x' + u.height); assert.strictEqual(Fit.upright(tee), tee);
+});
+test('점마다 제 부위만 움직이고, 전체 이동과 크기 조절이 된다', () => {
+  const go = (kind, move) => Fit.wear(photo, normal, [{ kind, im: kind === 'top' ? tee : jeans, m: {}, move }]).handles[kind];
+  const near = (a, b, x, y) => Math.abs(b[0] - a[0] - x) < 1.5 && Math.abs(b[1] - a[1] - y) < 1.5;
+  for (const [kind, names] of [['top', ['Sl', 'Sr', 'Al', 'Ar', 'Wl', 'Wr', 'Hl', 'Hr', 'N', 'Cl']], ['bottom', ['Wl', 'Wr', 'Ul', 'Ur', 'G', 'Kl', 'Kr', 'Bl', 'Br']]]) {
+    const a = go(kind, {}); for (const n of names) assert.ok(a[n], kind + n);
+    const all = go(kind, { All: [15, -10] }); for (const n of names) assert.ok(near(a[n], all[n], 15, -10), kind + ' All ' + n + ' ' + a[n] + ' ' + all[n]);
+    for (const n of names.filter(n => !/^[BC]/.test(n))) assert.ok(near(a[n], go(kind, { [n]: [8, 6] })[n], 8, 6), kind + n);
+  }
+  assert.ok(go('top', { Z: [0, 20] }).Hl[1] > go('top', {}).Hl[1] + 20); assert.ok(go('top', { Z: [30, 0] }).Hl[0] < go('top', {}).Hl[0] - 10);
+});
+test('여러 윤곽 가운데 다수가 가리키는 옷을 고른다', () => {
+  const W = 80, H = 80, box = (a, b, c, d) => Float32Array.from({ length: W * H }, (_, i) => +(i % W >= a && i % W < c && (i / W | 0) >= b && (i / W | 0) < d)), coat = box(16, 16, 64, 64);
+  const v = Fit.vote([coat, box(36, 36, 44, 44), box(0, 0, 80, 80), coat, box(16, 16, 64, 60)], W, H); assert.ok(v[40 * W + 20] > 0.5 && v[2] < 0.5); assert.strictEqual(Fit.vote([box(0, 0, 80, 80)], W, H), null);
+});

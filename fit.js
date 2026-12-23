@@ -188,15 +188,17 @@ const Fit = (() => {
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = V[j * (nx + 1) + i], b = V[j * (nx + 1) + i + 1], c = V[(j + 1) * (nx + 1) + i], d = V[(j + 1) * (nx + 1) + i + 1]; tri(a, b, c); tri(b, d, c); }
   }
 
+  // 전체 이동(All)과 배율(Z: 너비·길이 %, V: 소매·바지통 %)
+  const whole = m => { const z = m.Z || [0, 0], c = v => clamp(1 + (v || 0) / 100, 0.6, 1.6); return { zx: c(z[0]), zy: c(z[1]), zw: c(m.V?.[0]), all: m.All || [0, 0] }; };
   // m: 이 옷의 실측(cm, 단면), move: 손으로 옮긴 점 {이름: [dx, dy]}
   function warpTop(im, g, b, m = {}, move = {}) {
-    const { W, H, cm, profile: p } = b, out = new Uint8ClampedArray(W * H * 4), add = (q, n) => move[n] ? [q[0] + move[n][0], q[1] + move[n][1]] : q;
+    const { W, H, cm, profile: p } = b, { zx, zy, zw, all } = whole(move), out = new Uint8ClampedArray(W * H * 4), add = (q, n) => move[n] ? [q[0] + move[n][0], q[1] + move[n][1]] : q;
     const Sb = [b.shoulder(-1), b.shoulder(1)], sy = (Sb[0][1] + Sb[1][1]) / 2, gw = g.r.A[0] - g.l.A[0], ay = (g.l.A[1] + g.r.A[1]) / 2, ny = (g.l.N[1] + g.r.N[1]) / 2;
     const chestY = lerp(b.sm[1], b.hm[1], 0.3), front = b.half(chestY, -1) + b.half(chestY, 1);
-    const ease = cm && m.chest && p.chest ? clamp((m.chest - p.chest / 2) * cm * 0.75, 0, front * 0.45) : front * 0.08, chest = front * 1.03 + ease, k = chest / gw;
-    const ky = cm && m.length ? clamp(m.length * cm / (g.hem - ny), k * 0.7, k * 1.4) : Math.min(k, (b.crotch + b.torso * 0.03 - b.sm[1] + b.sw * 0.2) / (g.hem - ny));
+    const ease = cm && m.chest && p.chest ? clamp((m.chest - p.chest / 2) * cm * 0.75, 0, front * 0.45) : front * 0.08, chest = (front * 1.03 + ease) * zx, k = chest / gw;
+    const k1 = k / zx, tall = (b.crotch + b.torso * 0.03 - b.sm[1] + b.sw * 0.2) / (g.hem - ny), ky = zy * (cm && m.length ? clamp(m.length * cm / (g.hem - ny), k1 * 0.7, k1 * 1.4) : clamp(k1, tall * 0.9, tall));
     const drop = cm && m.shoulder && p.shoulder ? clamp((m.shoulder - p.shoulder) / 2 * cm, -b.sw * 0.06, b.sw * 0.25) : 0;
-    const src = [], dst = [], pin = (s, d) => { src.push(s); dst.push(d); }, handles = {}, Ay = sy + (ay - (g.l.S[1] + g.r.S[1]) / 2) * ky, sides = [g.l, g.r];
+    const src = [], dst = [], pin = (s, d) => { src.push(s); dst.push([d[0] + all[0], d[1] + all[1]]); }, handles = {}, Ay = sy + (ay - (g.l.S[1] + g.r.S[1]) / 2) * ky, sides = [g.l, g.r];
     const S = sides.map((q, i) => { // 어깨 끝
       let d = Sb[i]; const a = i ? b.r : b.l;
       if (!q.sleeve) { const n = b.center(d[1]) + q.s * Math.min(Math.abs(q.S[0] - g.cx) * k, Math.abs(d[0] - b.center(d[1]))); d = [n, d[1] - Math.abs(d[0] - n) * 0.32]; }
@@ -204,16 +206,18 @@ const Fit = (() => {
       return add(d, i ? 'Sr' : 'Sl');
     });
     const line = x => { let y = Math.round(b.sm[1]), e = b.sm[1] - (b.sm[1] - b.mouth[1]) * 0.55; while (y > e && b.on(x, y)) y--; return y - 2; }, neckY = lerp(b.sm[1], b.mouth[1], 0.4);
+    const nk = move.N || [0, 0]; handles.N = [b.center(neckY) + nk[0] + all[0], neckY + b.sw * 0.12 + nk[1] + all[1]];
     sides.forEach((q, i) => {
-      pin(q.S, S[i]); handles[i ? 'Sr' : 'Sl'] = S[i];
+      pin(q.S, S[i]); handles[i ? 'Sr' : 'Sl'] = [S[i][0] + all[0], S[i][1] + all[1]];
       const base = Math.abs(q.N[0] - q.S[0]) > g.bw * 0.05; if (base) {
-        const nx = b.center(neckY) + q.s * clamp(Math.abs(q.N[0] - g.cx) * k, b.sw * 0.2, b.sw * 0.36), nY = Math.min(neckY + b.sw * 0.04, line(nx)); pin(q.N, [nx, nY]);
+        const nx = b.center(neckY) + q.s * clamp(Math.abs(q.N[0] - g.cx) * k, b.sw * 0.2, b.sw * 0.36), nY = Math.min(neckY + b.sw * 0.04, line(nx)); pin(q.N, [nx + nk[0], nY + nk[1]]);
         const h = q.N[0] + (q.S[0] - q.N[0]) * 0.55, H2 = nx + (S[i][0] - nx) * 0.55; pin([h, g.top[Math.round(h)]], [H2, Math.min(lerp(nY, S[i][1], 0.55), line(H2))]);
       }
-      const h = move[i ? 'Hr' : 'Hl'] || [0, 0];
-      for (const t of [0, 0.34, 0.67, 1]) {
-        const y = lerp(q.A[1], g.hem, t), Y = Ay + (y - q.A[1]) * ky, e = t ? q.E[Math.round(Math.min(y, g.hem - g.h * 0.03))] : q.A[0], own = Math.abs((Number.isFinite(e) ? e : q.A[0]) - g.cx) * k, half = Math.max(own, Y < b.crotch ? b.half(Y, q.s) * 1.05 : 0);
-        const d = [b.center(Y) + q.s * half + h[0] * t, Y + h[1] * t]; pin([g.cx + q.s * own / k, y], d); if (t === 1) handles[i ? 'Hr' : 'Hl'] = d;
+      const e_ = i ? 'r' : 'l', h = move['H' + e_] || [0, 0], c = move['A' + e_] || [0, 0], v = move['W' + e_] || [0, 0];
+      for (const t of [0, 0.25, 0.5, 0.75, 1]) { // 겨드랑이, 허리, 밑단 점이 사이를 나눠 끈다
+        const f = [Math.max(0, 1 - 2 * t), 1 - Math.abs(2 * t - 1)], o = [0, 1].map(z => h[z] * t + c[z] * f[0] + v[z] * f[1]);
+        const y = lerp(q.A[1], g.hem, t), Y = Ay + (y - q.A[1]) * ky, e = t ? q.E[Math.round(Math.min(y, g.hem - g.h * 0.03))] : q.A[0], own = Math.abs((Number.isFinite(e) ? e : q.A[0]) - g.cx) * k, half = Math.max(own, Y < b.crotch ? b.half(Y, q.s) * 1.05 * Math.min(1.3, zx) : 0);
+        const d = [b.center(Y) + q.s * half + o[0], Y + o[1]]; pin([g.cx + q.s * own / k, y], d); const n = { 0: 'A', 0.5: 'W', 1: 'H' }[t]; if (n) handles[n + e_] = [d[0] + all[0], d[1] + all[1]];
       }
     });
     const hs = [move.Hl, move.Hr].map(v => v || [0, 0]);
@@ -224,39 +228,39 @@ const Fit = (() => {
     const parts = [];
     sides.forEach((q, i) => {
       if (!q.sleeve) return;
-      const a = i ? b.r : b.l, P0 = T(...q.M), arm = dist(P0, a.elbow) + dist(a.elbow, a.wrist), c = move[i ? 'Cr' : 'Cl'] || [0, 0];
-      const len = clamp(cm && m.sleeve ? clamp(m.sleeve * cm + drop - dist(S[i], P0) * 0.3, q.len * k * 0.75, q.len * k * 1.3) : q.len * ky, b.sw * 0.12, arm * 1.06), f = len / arm;
-      const path = [P0, [a.elbow[0] + c[0] * (f < 0.6 ? 1 : 0.5), a.elbow[1] + c[1] * (f < 0.6 ? 1 : 0.5)], [a.wrist[0] + c[0], a.wrist[1] + c[1]]];
-      const ud = dist(P0, path[1]) || 1, out0 = Math.max(b.sw * 0.12, Math.abs((S[i][0] - P0[0]) * (path[1][1] - P0[1]) - (S[i][1] - P0[1]) * (path[1][0] - P0[0])) / ud + 1); // 어깨 끝보다 부풀지 않게
-      const A = limbMap(q.M, q.C, path, len, t => { const g = q.halfAt(t), arm = lerp(b.sw * 0.17, b.sw * 0.1, clamp(t * f, 0, 1)), H = clamp(g * k, arm * 1.1, arm * 1.38); return lerp(Math.min(H, out0), H, smooth(t / (0.55 * Math.min(1, b.sw * 0.5 / len)))) / g; }, q.mid);
+      const a = i ? b.r : b.l, P0 = T(...q.M), B0 = [P0[0] - all[0], P0[1] - all[1]], arm = dist(B0, a.elbow) + dist(a.elbow, a.wrist), c = move[i ? 'Cr' : 'Cl'] || [0, 0], eb = move[i ? 'Er' : 'El'] || [0, 0];
+      const len = zy * clamp(cm && m.sleeve ? clamp(m.sleeve * cm + drop - dist(S[i], B0) * 0.3, q.len * k1 * 0.75, q.len * k1 * 1.3) : q.len * ky / zy, b.sw * 0.12, arm * 1.06), f = len / arm;
+      const ch = f < 0.6 ? 1 : 0.5, path = [P0, [a.elbow[0] + c[0] * ch + eb[0] + all[0], a.elbow[1] + c[1] * ch + eb[1] + all[1]], [a.wrist[0] + c[0] + all[0], a.wrist[1] + c[1] + all[1]]]; if (f >= 0.6) handles[i ? 'Er' : 'El'] = path[1];
+      const ud = dist(P0, path[1]) || 1, out0 = Math.max(b.sw * 0.12, Math.abs((S[i][0] - B0[0]) * (path[1][1] - P0[1]) - (S[i][1] - B0[1]) * (path[1][0] - P0[0])) / ud + 1); // 어깨 끝보다 부풀지 않게
+      const A = limbMap(q.M, q.C, path, len, t => { const g = q.halfAt(t), arm = lerp(b.sw * 0.17, b.sw * 0.1, clamp(t * f, 0, 1)), H = clamp(g * k1, arm * 1.1, arm * 1.38) * zw; return lerp(Math.min(H, out0), H, smooth(t / (0.55 * Math.min(1, b.sw * 0.5 / len)))) / g; }, q.mid);
       const map = (x, y) => { const t = T(x, y), w = Math.max(smooth((x - q.edge(y)) * q.s / (band * 3)), smooth((y - q.A[1]) / band)), u = A(x, y); return [lerp(t[0], u[0], w), lerp(t[1], u[1], w)]; };
       const sl = new Uint8ClampedArray(W * H * 4), x0 = q.s < 0 ? 0 : Math.min(q.S[0], q.A[0]) - band * 2, x1 = q.s < 0 ? Math.max(q.S[0], q.A[0]) + band * 2 : g.w - 1;
       paint(sl, W, H, im, map, (x, y) => (x - q.edge(y)) * q.s > (y < q.A[1] ? -band : 0) ? 1 : 0, [x0, 0, x1, g.h - 1]);
       parts.push(sl); handles[i ? 'Cr' : 'Cl'] = A(...q.C);
     });
     const arms = parts[0] || null; if (parts[1]) over(arms, parts[1]);
-    return { data: out, arms, handles, neck: { y: neckY, half: Math.min(b.sw * 0.36, Math.abs(g.r.N[0] - g.l.N[0]) / 2 * k) } };
+    return { data: out, arms, handles, neck: { y: neckY + nk[1] + all[1], x: nk[0] + all[0], half: Math.min(b.sw * 0.36, Math.abs(g.r.N[0] - g.l.N[0]) / 2 * k) } };
   }
   function over(a, b) { for (let i = 3; i < a.length; i += 4) if (b[i]) { const f = b[i] / 255, o = a[i] / 255, n = f + o * (1 - f); for (let z = 1; z < 4; z++) a[i - z] = (b[i - z] * f + a[i - z] * o * (1 - f)) / n; a[i] = n * 255; } }
 
   function warpPants(im, g, b, m = {}, move = {}) {
-    const { W, H, cm, profile: p } = b, out = new Uint8ClampedArray(W * H * 4), c = g.all(g.cy) || [0, g.w - 1], gw = c[1] - c[0], cx = g.gap;
-    const hipY = lerp(b.hm[1], b.crotch, 0.4), hip = b.half(hipY, -1) + b.half(hipY, 1), ease = cm && m.hip && p.hip ? clamp((m.hip - p.hip / 2) * cm * 0.7, 0, hip * 0.35) : hip * 0.05, k = (hip * 1.04 + ease) / gw;
-    const rise = cm && m.rise ? m.rise * cm : clamp((g.cy - g.y0) * k, b.torso * 0.3, b.torso * 0.75), crotch = b.crotch + (cm && m.rise && p.rise ? clamp((m.rise - p.rise) * cm * 0.5, 0, b.torso * 0.15) : b.torso * 0.02), waistY = crotch - rise;
-    const src = [], dst = [], pin = (s, d) => { src.push(s); dst.push(d); }, handles = {}, w0 = g.all(g.y0 + 2) || c;
+    const { W, H, cm, profile: p } = b, { zx, zy, zw, all } = whole(move), out = new Uint8ClampedArray(W * H * 4), c = g.all(g.cy) || [0, g.w - 1], gw = c[1] - c[0], cx = g.gap;
+    const hipY = lerp(b.hm[1], b.crotch, 0.4), hip = b.half(hipY, -1) + b.half(hipY, 1), ease = cm && m.hip && p.hip ? clamp((m.hip - p.hip / 2) * cm * 0.7, 0, hip * 0.35) : hip * 0.05, k1 = (hip * 1.04 + ease) / gw, k = k1 * zx;
+    const rise = cm && m.rise ? m.rise * cm : clamp((g.cy - g.y0) * k1, b.torso * 0.3, b.torso * 0.75), gv = move.G || [0, 0], crotch = gv[1] + b.crotch + (cm && m.rise && p.rise ? clamp((m.rise - p.rise) * cm * 0.5, 0, b.torso * 0.15) : b.torso * 0.02), waistY = crotch - gv[1] - rise;
+    const src = [], dst = [], pin = (s, d) => { src.push(s); dst.push([d[0] + all[0], d[1] + all[1]]); }, handles = {}, w0 = g.all(g.y0 + 2) || c;
     for (const s of [-1, 1]) {
-      const n = s < 0 ? 'Wl' : 'Wr', v = move[n] || [0, 0];
+      const e_ = s < 0 ? 'l' : 'r', n = 'W' + e_, v = move[n] || [0, 0], u = move['U' + e_] || [0, 0];
       for (const t of [0, 0.5, 1]) {
-        const y = lerp(g.y0, g.cy, t), Y = lerp(waistY, crotch, t), e = (t ? g.all(y) || c : w0)[s < 0 ? 0 : 1], half = Math.max(Math.abs(e - cx) * k * (t ? 1 : 0.97), b.half(Y, s) * 1.03), d = [b.center(Y) + s * half + v[0] * (1 - t), Y + v[1] * (1 - t)];
-        pin([e, y], d); if (!t) handles[n] = d;
+        const y = lerp(g.y0, g.cy, t), Y = lerp(waistY, crotch, t), e = (t ? g.all(y) || c : w0)[s < 0 ? 0 : 1], half = Math.max(Math.abs(e - cx) * k * (t ? 1 : 0.97), b.half(Y, s) * 1.03 * Math.min(1.3, zx)), uf = [0, 1, 0.5][t * 2], d = [b.center(Y) + s * half + v[0] * (1 - t) + u[0] * uf, Y + v[1] * (1 - t) + u[1] * uf];
+        pin([e, y], d); if (t < 1) handles[(t ? 'U' : 'W') + e_] = [d[0] + all[0], d[1] + all[1]];
       }
     }
-    const v = [move.Wl, move.Wr].map(q => q || [0, 0]); pin([cx, g.y0], [b.center(waistY) + (v[0][0] + v[1][0]) / 2, waistY + (v[0][1] + v[1][1]) / 2 + b.torso * 0.015]); pin([cx, g.cy], [b.center(crotch), crotch]);
+    const v = [move.Wl, move.Wr].map(q => q || [0, 0]); pin([cx, g.y0], [b.center(waistY) + (v[0][0] + v[1][0]) / 2, waistY + (v[0][1] + v[1][1]) / 2 + b.torso * 0.015]); pin([cx, g.cy], [b.center(crotch) + gv[0], crotch]); handles.G = [b.center(crotch) + gv[0] + all[0], crotch + all[1]];
     const T = tps(src, dst); if (!T) return null;
     const band = g.h * 0.05, legs = g.legs.map((q, i) => {
-      const a = i ? b.r : b.l, h = move[i ? 'Br' : 'Bl'] || [0, 0], P0 = T(...q.M), full = dist(P0, a.knee) + dist(a.knee, a.ankle);
-      const want = cm && m.length && m.rise ? (m.length - m.rise) * cm : q.len > gw * 0.85 ? full * 1.02 : q.len * k, len = clamp(want, full * 0.2, full * 1.05), ankle = [a.ankle[0] + h[0], a.ankle[1] + h[1]];
-      const A = limbMap(q.M, q.B, [P0, [a.knee[0] + h[0] * 0.4, a.knee[1] + h[1] * 0.4], ankle], len + (h[1] || 0) * 0.5, (t, pt, e, y) => Math.max(k, Math.min(k * 1.5, b.legHalf(pt, e) * 1.1 / Math.max(4, q.half(Math.min(y, g.h * 0.93))))), q.mid);
+      const a = i ? b.r : b.l, h = move[i ? 'Br' : 'Bl'] || [0, 0], kn = move[i ? 'Kr' : 'Kl'] || [0, 0], P0 = T(...q.M), full = dist([P0[0] - all[0], P0[1] - all[1]], a.knee) + dist(a.knee, a.ankle);
+      const want = cm && m.length && m.rise ? (m.length - m.rise) * cm : q.len > gw * 0.85 ? full * 1.02 : q.len * k1, len = clamp(want, full * 0.2, full * 1.05) * zy, ankle = [a.ankle[0] + h[0] + all[0], a.ankle[1] + h[1] + all[1]], knee = [a.knee[0] + h[0] * 0.4 + kn[0] + all[0], a.knee[1] + h[1] * 0.4 + kn[1] + all[1]]; if (len > dist(P0, knee) * 1.25) handles[i ? 'Kr' : 'Kl'] = knee;
+      const A = limbMap(q.M, q.B, [P0, knee, ankle], len + (h[1] || 0) * 0.5, (t, pt, e, y) => zw * Math.max(k, Math.min(k * 1.5, b.legHalf([pt[0] - all[0], pt[1] - all[1]], e) * 1.1 / Math.max(4, q.half(Math.min(y, g.h * 0.93))))), q.mid);
       handles[i ? 'Br' : 'Bl'] = A(...q.B);
       return (x, y) => { const t = T(x, y), f = smooth((y - g.cy + band) / (band * 3)), u = A(x, y); return [lerp(t[0], u[0], f), lerp(t[1], u[1], f)]; };
     });
@@ -294,7 +298,7 @@ const Fit = (() => {
     for (const l of layers) {
       const A = new Float32Array(W * H); for (let i = 0; i < W * H; i++) A[i] = l.data[i * 4 + 3] / 255;
       const near = blur(A, W, H, Math.max(2, Math.round(b.sw * 0.02))), deep = blur(l.base || A, W, H, Math.max(4, Math.round(b.sw * 0.07))), dy = Math.round(b.sw * 0.03);
-      const n = l.neck, cx = n ? b.center(n.y) : 0;
+      const n = l.neck, cx = n ? b.center(n.y) + n.x : 0;
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const i = y * W + x, q = i * 4;
         if (y >= dy && A[i] < 1 && b.on(x, y)) { const s = near[i - dy * W] * 0.3 * (1 - (l.base || A)[i]); if (s > 0.005) for (let z = 0; z < 3; z++) out[q + z] *= 1 - s; } // 옷이 몸에 드리우는 그림자
@@ -315,11 +319,32 @@ const Fit = (() => {
     for (let y = y0 + Math.round(half * 0.15); y < Math.min(g.h - 5, y0 + half * 0.95); y++) { const p = c(y - 2), q = c(y + 2), d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); if (d > best) { best = d; at = (y - y0) / half; } }
     return best > 22 ? Math.min(at, 0.75) : 0.3;
   }
+  function upright(im) { // 기울어진 옷을 좌우가 가장 닮는 각도로 바로 세운다
+    const { data, width: w, height: h } = im, st = Math.max(2, Math.round(Math.sqrt(w * h / 6000))), pts = []; let gx = 0, gy = 0;
+    for (let y = 0; y < h; y += st) for (let x = 0; x < w; x += st) if (data[(y * w + x) * 4 + 3] > 60) { pts.push([x, y]); gx += x; gy += y; }
+    if (pts.length < 50) return im; gx /= pts.length; gy /= pts.length;
+    const same = (deg, off) => { const t = deg * Math.PI / 180, nx = Math.cos(t), ny = Math.sin(t); let n = 0; for (const [x, y] of pts) { const d = 2 * ((x - gx) * nx + (y - gy) * ny - off), X = Math.round(x - d * nx), Y = Math.round(y - d * ny); if (X >= 0 && Y >= 0 && X < w && Y < h && data[(Y * w + X) * 4 + 3] > 60) n++; } return n / pts.length; };
+    const score = a => Math.max(...[-0.02, 0, 0.02].map(o => same(a, o * w))) - Math.abs(a) * 0.0008; let a = 0, top = score(0) + 0.008;
+    for (const [from, to, by] of [[-32, 32, 2], [-1.5, 1.5, 0.5]]) { const mid = a; for (let d = from; d <= to; d += by) { const v = score(mid + d); if (v > top) { top = v; a = mid + d; } } }
+    if (Math.abs(a) < 1.5) return im;
+    const t = a * Math.PI / 180, c = Math.cos(t), n = Math.sin(t), W = Math.ceil(w * c + h * Math.abs(n)) + 2, H = Math.ceil(h * c + w * Math.abs(n)) + 2, out = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const X = (x - W / 2) * c - (y - H / 2) * n + w / 2, Y = (x - W / 2) * n + (y - H / 2) * c + h / 2, i = Math.floor(X), j = Math.floor(Y); if (i < 0 || j < 0 || i >= w - 1 || j >= h - 1) continue;
+      const u = X - i, v = Y - j, o = (y * W + x) * 4; let A = 0; const C = [0, 0, 0];
+      for (let m = 0; m < 4; m++) { const p = ((j + (m >> 1)) * w + i + (m & 1)) * 4, k = (m & 1 ? u : 1 - u) * (m >> 1 ? v : 1 - v) * data[p + 3]; A += k; for (let z = 0; z < 3; z++) C[z] += data[p + z] * k; }
+      if (A > 1) { for (let z = 0; z < 3; z++) out[o + z] = C[z] / A; out[o + 3] = A; }
+    }
+    return main({ data: out, width: W, height: H }) || im;
+  }
+  const ready = new WeakMap(); // 같은 옷 사진은 윤곽을 한 번만 읽는다
+  function prep(im, kind) {
+    const old = ready.get(im); if (old?.kind === kind) return old;
+    const m = main(im), up = m && upright(m), r = { kind, im: up, g: up && (kind === 'bottom' ? pantsPoints : topPoints)(up) }; ready.set(im, r); return r;
+  }
   function wear(photo, b, items) { // items: 뒤에서 앞 순서 [{kind, im, m, move}]
     const layers = [], handles = {}, failed = [];
     for (const raw of items) {
-      const it = { ...raw, im: main(raw.im) };
-      const g = !it.im ? null : it.kind === 'bottom' ? pantsPoints(it.im) : topPoints(it.im), r = g && (it.kind === 'bottom' ? warpPants : warpTop)(it.im, g, b, it.m, it.move);
+      const { im, g } = prep(raw.im, raw.kind), it = { ...raw, im }, r = g && (it.kind === 'bottom' ? warpPants : warpTop)(it.im, g, b, it.m, it.move);
       if (!r) { failed.push(it.kind); continue; }
       if (r.neck) r.neck.depth = neckDepth(it.im, g);
       layers.push(r);
@@ -327,6 +352,18 @@ const Fit = (() => {
     }
     return { data: compose(photo, b, layers), handles, failed };
   }
-  return { topPoints, pantsPoints, body, tps, wear, outline };
+  // 여러 곳을 눌러 얻은 윤곽 가운데 서로 가장 많이 겹치는 것을 고르고, 비슷한 것끼리 다수결로 정한다
+  function vote(masks, w, h, pair) {
+    const pts = [], edge = []; for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) { pts.push(y * w + x); if (x < 8 || y < 8 || x >= w - 8 || y >= h - 8) edge.push(y * w + x); }
+    const share = (m, q) => q.reduce((a, p) => a + (m[p] > 0.5), 0) / q.length, info = masks.map(m => ({ m, area: share(m, pts), edge: share(m, edge) })), ok = info.filter(i => i.area > 0.03 && i.area < 0.9 && i.edge < 0.45);
+    if (!ok.length) return null;
+    const iou = (a, b) => { let n = 0, u = 0; for (const p of pts) { const s = a.m[p] > 0.5, t = b.m[p] > 0.5; n += s && t; u += s || t; } return n / (u || 1); };
+    for (const i of ok) i.score = ok.reduce((v, j) => v + (j === i ? 0 : iou(i, j)), 0) + Math.min(0.5, i.area) - i.edge;
+    const best = ok.sort((a, b) => b.score - a.score)[0], same = ok.filter(i => i === best || iou(i, best) > 0.75), out = new Float32Array(w * h);
+    for (const i of same) for (let p = 0; p < out.length; p++) out[p] += i.m[p] / same.length;
+    if (pair) for (const i of ok) if (iou(i, best) < 0.05 && i.area > best.area * 0.4 && i.area < best.area * 2.5) for (let p = 0; p < out.length; p++) out[p] = Math.max(out[p], i.m[p]); // 신발 두 짝
+    return out;
+  }
+  return { topPoints, pantsPoints, body, tps, wear, outline, upright, vote };
 })();
 if (typeof module !== 'undefined') module.exports = Fit;
