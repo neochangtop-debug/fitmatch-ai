@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FitMatch AI</title>
+<meta name="theme-color" content="#fdfcfb">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#fdfcfb;--card:#fff;--soft:#f6f3ee;--line:#e5e0d7;--ink:#1c1b19;--mute:#6b6660;--point:#b85431;--point-soft:#faefe9;--ok:#4f7a5b;--low:#b3261e;--high:#4a6b82}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{background:#ebe7e0}
+body{margin:0;color:var(--ink);font:15px/1.5 Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;-webkit-tap-highlight-color:transparent;word-break:keep-all;overflow-wrap:anywhere}
+.app{max-width:480px;min-height:100dvh;margin:auto;background:var(--bg);padding:0 16px calc(92px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:var(--bg);margin:0 -16px;padding:calc(12px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+header b{font-size:19px;letter-spacing:-.02em}header b i{font-style:normal;color:var(--point)}
+h1{font-size:22px;letter-spacing:-.02em;margin:20px 0 4px;line-height:1.3}
+h2{font-size:16px;margin:0 0 10px}
+p{margin:0}.mute{color:var(--mute);font-size:13px}
+section.tab{display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.row{display:flex;gap:10px;align-items:center}.between{justify-content:space-between}.grow{flex:1}
+.wrap{display:flex;flex-wrap:wrap;gap:8px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;min-height:44px}
+.btn{background:var(--ink);color:#fff;border-radius:12px;padding:10px 16px;font-weight:600;width:100%}
+.btn.point{background:var(--point)}.btn.line{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.btn.auto{width:auto}.btn.bad{color:var(--low)}
+.btn:disabled{opacity:.45;cursor:default}
+.link{color:var(--point);font-weight:600;padding:0 6px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:7px 14px;font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+label.f{display:block;font-size:13px;color:var(--mute)}
+label.f input,label.f select,textarea{display:block;margin-top:4px}
+input:not([type=checkbox]):not([type=color]):not([type=range]),select,textarea{width:100%;font-size:16px;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+input[type=color]{width:52px;height:44px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+input[type=range]{width:100%;accent-color:var(--point);min-height:32px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--point);margin:0}
+.check{display:flex;gap:8px;align-items:center;min-height:44px;font-size:14px}
+:focus-visible{outline:2px solid var(--point);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.item{padding:0;overflow:hidden;text-align:left;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;width:100%}
+.pic{aspect-ratio:1;display:grid;place-items:center;background:var(--soft);position:relative}
+.pic img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0;padding:6px}
+.pic svg{width:58%;height:58%}
+.item div.t{padding:10px 12px 12px}.item b{display:block;font-size:14px;line-height:1.35}
+.star{position:absolute;right:8px;top:8px;background:var(--point);color:#fff;font-size:12px;border-radius:6px;padding:2px 7px;font-weight:600}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;border:1px solid #0003;vertical-align:-1px;margin-right:5px}
+.photo{aspect-ratio:3/4;max-height:380px;width:100%;border-radius:12px;background:var(--soft);display:grid;place-items:center;overflow:hidden;text-align:center}
+.photo img{width:100%;height:100%;object-fit:contain}
+.score{font-size:34px;font-weight:700;letter-spacing:-.03em;line-height:1}.score small{font-size:14px;font-weight:500;color:var(--mute)}
+.meter{position:relative;height:10px;background:var(--soft);border-radius:5px;margin:8px 0 4px}
+.meter i{position:absolute;top:0;bottom:0;background:#c9dbce;border-radius:5px}
+.meter b{position:absolute;top:-4px;width:4px;height:18px;border-radius:2px;margin-left:-2px;background:var(--ok)}
+.meter b.low{background:var(--low)}.meter b.high{background:var(--high)}
+.ok{color:var(--ok)}.low{color:var(--low)}.high{color:var(--high)}
+.part{padding:10px 0;border-top:1px solid var(--line);font-size:14px}.part:first-child{border:0}
+.list>*{border-top:1px solid var(--line);padding:12px 0}.list>*:first-child{border:0;padding-top:0}.list>*:last-child{padding-bottom:0}
+ul{margin:8px 0 0;padding-left:18px;font-size:14px}
+.stage{position:relative;border-radius:12px;overflow:hidden;background:var(--soft)}
+canvas{display:block;width:100%;height:auto}
+.stage.photo-mode canvas{touch-action:none;cursor:grab}
+#ed{max-width:100%;max-height:52dvh;width:auto;height:auto;touch-action:none;cursor:crosshair;display:inline-block;border:1px solid var(--line)}
+.checker{background:repeating-conic-gradient(#e5e0d7 0 25%,#fff 0 50%) 0/20px 20px}
+.scan{position:absolute;left:0;right:0;height:3px;background:var(--point);box-shadow:0 0 18px 4px #b8543188;top:0;opacity:0}
+.stage.scanning .scan{animation:scan .9s ease-in-out}
+@keyframes scan{0%{top:0;opacity:1}100%{top:98%;opacity:1}}
+@media(prefers-reduced-motion:reduce){.stage.scanning .scan{animation:none}}
+nav{position:fixed;bottom:0;left:0;right:0;max-width:480px;margin:auto;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:6}
+nav button{display:grid;justify-items:center;gap:2px;font-size:12px;color:var(--mute);padding:5px 0;border-radius:10px}
+nav svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+nav button[aria-current=page]{color:var(--point);font-weight:700}
+dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:480px;max-height:92dvh;border-radius:20px 20px 0 0;background:var(--bg);color:var(--ink);overflow:auto;overscroll-behavior:contain}
+dialog::backdrop{background:#1c1b1980}
+dialog form,.sheet{padding:16px 16px calc(20px + env(safe-area-inset-bottom));display:grid;gap:14px}
+.x{position:sticky;top:0;background:var(--bg);z-index:1;padding:4px 0}
+.sizes{overflow-x:auto}.sizes table{border-collapse:collapse;font-size:13px}.sizes th{font-weight:500;color:var(--mute);white-space:nowrap;padding:2px 6px;text-align:left}.sizes td{padding:3px}.sizes td input{width:74px!important;padding:6px 8px!important}
+#toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:8px 16px;font-size:14px;z-index:20;display:flex;gap:10px;align-items:center;width:max-content;max-width:min(92vw,440px)}
+#toast button{color:#f0a88c;font-weight:700;min-height:32px;white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><b>FitMatch <i>AI</i></b><button class="link" data-do="settings">백업·설정</button></header>
+  <main id="main"></main>
+</div>
+<nav id="nav" aria-label="주요 메뉴"></nav>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
