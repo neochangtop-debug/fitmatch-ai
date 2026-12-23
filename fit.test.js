@@ -22,7 +22,7 @@ test('바지는 발목 근처까지 내려온다', () => { const r = Fit.wear(ph
 test('빈 사진과 옆모습은 오류 없이 거른다', () => { const r = Fit.wear(photo, body, [{ kind: 'top', im: picture(100, 100, () => false), m: {}, move: {} }]); assert.deepStrictEqual(r.failed, ['top']); const s = pts.map(p => [...p]); s[11] = [365, 210, 1]; s[12] = [355, 210, 1]; assert.strictEqual(Fit.body(s, mask, W, H, prof), null); });
 test('기울어진 옷을 바로 세운다', () => {
   const t = 12 * Math.PI / 180, tilted = picture(560, 600, (x, y) => { const X = (x - 280) * Math.cos(t) + (y - 300) * Math.sin(t) + 200, Y = -(x - 280) * Math.sin(t) + (y - 300) * Math.cos(t) + 220; return (X > 100 && X < 300 && Y > 10 && Y < 430) || (Y > 20 && Y < 130 && X > 20 && X < 380); });
-  const u = Fit.upright(tilted); assert.ok(Math.abs(u.width - 360) < 14 && Math.abs(u.height - 420) < 14, u.width + 'x' + u.height); assert.strictEqual(Fit.upright(tee), tee);
+  const u = Fit.upright(tilted); assert.ok(Math.abs(u.width - 360) < 14 && Math.abs(u.height - 420) < 14, u.width + 'x' + u.height); assert.ok(Fit.upright(tee) === tee);
 });
 test('점마다 제 부위만 움직이고, 전체 이동과 크기 조절이 된다', () => {
   const go = (kind, move) => Fit.wear(photo, normal, [{ kind, im: kind === 'top' ? tee : jeans, m: {}, move }]).handles[kind];
@@ -37,4 +37,36 @@ test('점마다 제 부위만 움직이고, 전체 이동과 크기 조절이 �
 test('여러 윤곽 가운데 다수가 가리키는 옷을 고른다', () => {
   const W = 80, H = 80, box = (a, b, c, d) => Float32Array.from({ length: W * H }, (_, i) => +(i % W >= a && i % W < c && (i / W | 0) >= b && (i / W | 0) < d)), coat = box(16, 16, 64, 64);
   const v = Fit.vote([coat, box(36, 36, 44, 44), box(0, 0, 80, 80), coat, box(16, 16, 64, 60)], W, H); assert.ok(v[40 * W + 20] > 0.5 && v[2] < 0.5); assert.strictEqual(Fit.vote([box(0, 0, 80, 80)], W, H), null);
+});
+test('붙은 소매를 갈라 겨드랑이를 찾고, 높은 모자는 뗀다', () => {
+  // 몸판 100~300, 소매가 맞닿아 있고 사이에 어두운 그림자 선
+  const im = picture(400, 440, (x, y) => (x > 100 && x < 300 && y > 10 && y < 430) || (y > 25 && y < 330 && x > 45 && x < 355), [180, 180, 180]);
+  for (let y = 120; y < 330; y++) for (const x of [99, 100, 101, 299, 300, 301]) im.data.set([60, 60, 60], (y * 400 + x) * 4);
+  const g = Fit.topPoints(Fit.openTop(im)); assert.ok(g.l.sleeve && g.r.sleeve); assert.ok(g.l.A[1] < 180 && g.r.A[1] < 180, g.l.A + ' ' + g.r.A); assert.ok(Math.abs(g.bw - 200) < 25, 'bw ' + g.bw);
+  assert.ok(Math.abs(g.l.A[1] - g.r.A[1]) < 8, 'pits ' + g.l.A[1] + ' ' + g.r.A[1]);
+  const hood = picture(400, 540, (x, y) => (y <= 100 && Math.abs(x - 200) < 50 && y > 5) || (y > 100 && ((x > 100 && x < 300 && y < 530) || (y < 220 && x > 20 && x < 380)))), u = Fit.openTop(hood); assert.ok(Math.abs(u.height - 430) < 15, String(u.height));
+  const t = Fit.openTop(tee); assert.ok(Math.abs(Fit.topPoints(t).bw - 200) < 6 && Math.abs(Fit.topPoints(t).l.A[1] - 120) < 15);
+});
+test('자투리는 버리고 옷 안쪽 구멍은 바닥색과 다를 때만 살린다', () => {
+  const W = 100, H = 100, m = new Float32Array(W * H), rgba = new Uint8ClampedArray(W * H * 4).fill(120), set = (a, b, c, d, v, col) => { for (let y = b; y < d; y++) for (let x = a; x < c; x++) { m[y * W + x] = v; if (col) rgba.set(col, (y * W + x) * 4); } };
+  set(20, 20, 80, 80, 1, [20, 20, 160]); set(2, 2, 8, 8, 1); set(30, 30, 40, 40, 0, [255, 255, 255]); set(60, 40, 70, 55, 0, [120, 120, 120]);
+  const o = Fit.tidy(m, rgba, W, H); assert.deepStrictEqual([o[5 * W + 5], o[35 * W + 35], o[45 * W + 65], o[50 * W + 25]], [0, 1, 0, 1]);
+});
+test('가장자리를 1~2px만 부드럽게 하고 배경색을 옷 색으로 바꾼다', () => {
+  // 빨간 옷, 흰 배경. 비스듬한 가장자리 두 줄에는 분홍이 섞여 있다
+  const w = 120, h = 120, data = new Uint8ClampedArray(w * h * 4), m = new Float32Array(w * h), side = y => 40 + Math.floor(y / 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const d = x - side(y), p = y * w + x; data.set(d < 0 ? [255, 255, 255, 255] : d < 2 ? [228, 142, 142, 255] : [200, 30, 30, 255], p * 4); m[p] = d >= 0 ? 1 : 0; }
+  const o = Fit.refine({ data, width: w, height: h }, m, 1).data; let soft = 0;
+  for (let y = 10; y < 110; y++) for (let x = 0; x < w; x++) { const p = (y * w + x) * 4, a = o[p + 3]; if (a > 20) assert.ok(o[p + 1] < 60, 'bg ' + o[p + 1] + ' a ' + a); if (a > 10 && a < 245) soft++; }
+  assert.ok(soft / 100 >= 1 && soft / 100 <= 3.5, 'soft ' + soft / 100); assert.strictEqual(o[(60 * w + 100) * 4 + 3], 255); assert.strictEqual(o[(60 * w + 10) * 4 + 3], 0);
+});
+test('마네킹 목과 옷걸이 고리만 찾고 가슴 무늬와 옷은 두며, 같은 색이면 포기한다', () => {
+  const shirt = (neck, hook) => { const im = picture(400, 480, (x, y) => (x > 100 && x < 300 && y > 50 && y < 470) || (y > 60 && y < 170 && x > 20 && x < 380), [60, 70, 120]), set = (a, b, c, d, col) => { for (let y = b; y < d; y++) for (let x = a; x < c; x++) im.data.set([...col, 255], (y * 400 + x) * 4); }; set(170, 220, 230, 260, [250, 210, 30]); if (neck) set(170, 20, 230, 100, neck); if (hook) set(197, 5, 203, 52, [150, 150, 150]); return im; };
+  const at = (m, x, y) => m[y * 400 + x], a = Fit.neckJunk(shirt([235, 232, 228])); assert.deepStrictEqual([at(a, 200, 60), at(a, 200, 240), at(a, 120, 80), at(a, 200, 150)], [1, 0, 0, 0]);
+  const b = Fit.neckJunk(shirt(null, true)); assert.deepStrictEqual([at(b, 200, 20), at(b, 200, 90)], [1, 0]);
+  assert.strictEqual(Fit.neckJunk(shirt()), null); assert.strictEqual(Fit.neckJunk(shirt([60, 70, 120])), null); assert.strictEqual(Fit.neckJunk(tee), null);
+});
+test('앱, 서비스 워커, 화면의 버전이 모두 같다', () => {
+  const read = n => require('node:fs').readFileSync(require('node:path').join(__dirname, n), 'utf8'), v = read('app.js').match(/APP_VERSION = '([\d.]+)'/)[1];
+  assert.strictEqual(read('sw.js').match(/VERSION = '([\d.]+)'/)[1], v); assert.deepStrictEqual([...read('index.html').matchAll(/(?:data-v="|\?v=)([\d.]+)/g)].map(x => x[1]), [v, v, v, v]);
 });

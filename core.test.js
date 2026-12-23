@@ -112,3 +112,8 @@ test('백업 합치기: 중복, 수정시각, 코디 연결', () => {
   const newer = c.mergeState({ ...cur, closet: [], shop: [{ id: 'a', category: '상의', name: 'x', sizes: [], at: 1 }] }, { ...inc, closet: [it('a', '산 옷', 7)] });
   assert.deepEqual([newer.state.shop.length, newer.state.closet[0].name, newer.updated], [0, '산 옷', 1]);
 });
+test('백업 합치기: 실측 없는 같은 이름의 다른 옷은 버리지 않고, 다시 합쳐도 늘지 않는다', () => {
+  const it = (id, m = {}) => ({ id, category: '상의', name: '블랙 상의', m, at: 1 }), st = x => ({ profile: {}, closet: x, shop: [], outfits: [] }), one = c.mergeState(st([it('a')]), st([it('b')]));
+  assert.deepStrictEqual([one.added, one.take, one.state.closet.length], [1, ['b'], 2]); assert.strictEqual(c.mergeState(one.state, st([it('a'), it('b')])).state.closet.length, 2);
+  assert.strictEqual(c.mergeState(st([it('a', { chest: 55 })]), st([it('b', { chest: 55 })])).skipped, 1);
+});

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-v="1.5.1">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -64,7 +64,8 @@ ul{margin:8px 0 0;padding-left:18px;font-size:14px}
 .stage{position:relative;border-radius:12px;overflow:hidden;background:var(--soft)}
 canvas{display:block;width:100%;height:auto}
 .stage.photo-mode canvas{touch-action:none;cursor:grab}
-#ed{max-width:100%;max-height:52dvh;width:auto;height:auto;touch-action:none;cursor:crosshair;display:inline-block;border:1px solid var(--line)}
+.edwrap{display:inline-block;max-width:100%;overflow:hidden;border:1px solid var(--line);font-size:0;touch-action:none}
+#ed{transform-origin:0 0;max-width:100%;max-height:52dvh;width:auto;height:auto;touch-action:none;cursor:crosshair;display:inline-block}
 .checker{background:repeating-conic-gradient(#e5e0d7 0 25%,#fff 0 50%) 0/20px 20px}
 .scan{position:absolute;left:0;right:0;height:3px;background:var(--point);box-shadow:0 0 18px 4px #b8543188;top:0;opacity:0}
 .stage.scanning .scan{animation:scan .9s ease-in-out}
@@ -79,6 +80,8 @@ dialog::backdrop{background:#1c1b1980}
 dialog form,.sheet{padding:16px 16px calc(20px + env(safe-area-inset-bottom));display:grid;gap:14px}
 .x{position:sticky;top:0;background:var(--bg);z-index:1;padding:4px 0}
 .sizes{overflow-x:auto}.sizes table{border-collapse:collapse;font-size:13px}.sizes th{font-weight:500;color:var(--mute);white-space:nowrap;padding:2px 6px;text-align:left}.sizes td{padding:3px}.sizes td input{width:74px!important;padding:6px 8px!important}
+#update{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding:6px 14px;border-radius:12px;background:var(--point-soft)}
+#update button{color:var(--point);font-weight:700}
 #toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:8px 16px;font-size:14px;z-index:20;display:flex;gap:10px;align-items:center;width:max-content;max-width:min(92vw,440px)}
 #toast button{color:#f0a88c;font-weight:700;min-height:32px;white-space:nowrap}
 </style>
@@ -86,13 +89,14 @@ dialog form,.sheet{padding:16px 16px calc(20px + env(safe-area-inset-bottom));di
 <body>
 <div class="app">
   <header><b>FitMatch <i>AI</i></b><button class="link" data-do="settings">백업·설정</button></header>
+  <div id="update" role="status" hidden><span>새 버전이 준비됐어요</span><button data-do="update-now">새로고침</button></div>
   <main id="main"></main>
 </div>
 <nav id="nav" aria-label="주요 메뉴"></nav>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" hidden></div>
-<script src="core.js"></script>
-<script src="fit.js"></script>
-<script src="app.js"></script>
+<script src="core.js?v=1.5.1"></script>
+<script src="fit.js?v=1.5.1"></script>
+<script src="app.js?v=1.5.1"></script>
 </body>
 </html>

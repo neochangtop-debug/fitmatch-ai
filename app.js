@@ -1,5 +1,5 @@
 // FitMatch 화면. 계산은 core.js에 있다.
-const APP_VERSION = '1.4.0'; // 배포할 때 sw.js의 VERSION도 같이 올린다
+const APP_VERSION = '1.5.1'; // 배포할 때 sw.js의 VERSION도 같이 올린다
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -32,16 +32,16 @@ const store = {
     r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
   }),
   run: (name, mode, fn) => new Promise((ok, no) => {
-    const t = db.transaction(name, mode), q = fn(t.objectStore(name));
+    const t = db.transaction(name, mode), q = fn(...[].concat(name).map(n => t.objectStore(n)));
     t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => no(t.error);
   }),
 };
-const fail = () => toast('저장하지 못했어요. 저장 공간이나 시크릿 모드인지 확인해 주세요.');
-const save = () => db ? store.run('state', 'readwrite', s => s.put(clone(S), 'v1')).catch(fail) : fail();
+const fail = () => { toast('저장하지 못했어요. 저장 공간이나 시크릿 모드인지 확인해 주세요.'); return false; };
+const save = () => db ? store.run('state', 'readwrite', s => s.put(clone(S), 'v1')).then(() => true, fail) : fail();
 function setPhoto(id, data) {
   if (data) P[id] = data; else delete P[id];
   imgs.delete(id);
-  return db ? store.run('photos', 'readwrite', s => data ? s.put(data, id) : s.delete(id)).catch(fail) : fail();
+  return db ? store.run(['photos', 'state'], 'readwrite', (s, t) => { data ? s.put(data, id) : s.delete(id); return t.put(clone(S), 'v1'); }).then(() => true, fail) : fail(); // 사진과 옷 정보가 어긋나지 않게 한 번에 저장
 }
 
 // ---------- 들어온 데이터 정리 (백업 파일은 믿지 않는다) ----------
@@ -66,27 +66,29 @@ function cleanItem(i, shop) {
 }
 const ORDER = ['shoes', 'bottom', 'top', 'outer']; // 뒤에서 앞 순서
 const cleanOrder = o => Array.isArray(o) && o.length === 4 && ORDER.every(k => o.includes(k)) ? [...o] : [...ORDER];
+const JOINTS = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]; // 어깨 팔꿈치 손목 골반 무릎 발목
+const cleanBody = b => { const v = Object.entries(b?.pts || {}).filter(([k, p]) => JOINTS.includes(+k) && Array.isArray(p) && p.length === 2 && p.every(n => Number.isFinite(n) && n > -200 && n < 1200)); return v.length ? { key: txt(b.key, 80), pts: Object.fromEntries(v.map(([k, p]) => [k, [p[0], p[1]]])) } : null; };
 function cleanState(d) {
   const p = d?.profile || {}, arr = x => Array.isArray(x) ? x : [];
   const profile = { tone: pick(p.tone, TONES, '모름'), bodyType: pick(p.bodyType, BODIES, BODIES[0]), fit: pick(p.fit, FITS, '레귤러') };
   BODY_FIELDS.forEach(([k]) => { profile[k] = posNum(p[k]); });
   profile.adj = Object.fromEntries(ADJ.map(k => [k, Math.max(-10, Math.min(10, parseFloat(p.adj?.[k]) || 0))]));
   return {
-    profile, closet: arr(d?.closet).map(i => cleanItem(i)), shop: arr(d?.shop).map(i => cleanItem(i, true)),
+    profile, body: cleanBody(d?.body), closet: arr(d?.closet).map(i => cleanItem(i)), shop: arr(d?.shop).map(i => cleanItem(i, true)),
     outfits: arr(d?.outfits).map(o => ({ id: safeId(o?.id), score: Math.round(posNum(o?.score)), date: txt(o?.date, 20), order: cleanOrder(o?.order), names: arr(o?.names).map(n => txt(n)).slice(0, 4), ids: Object.fromEntries(['outer', 'top', 'bottom', 'shoes'].map(k => [k, txt(o?.ids?.[k], 40)])) })),
   };
 }
 
 // ---------- 공통 화면 ----------
-let toastT;
+let toastT; const toastEl = $('#toast');
 function toast(msg, undo, label = '되돌리기') {
-  const t = $('#toast');
+  const t = toastEl; (dlg.open ? dlg : document.body).append(t); delete t.dataset.form;
   t.innerHTML = `<span>${esc(msg)}</span>${undo ? `<button>${label}</button>` : ''}`;
   if (undo) $('button', t).onclick = () => { t.hidden = true; undo(); };
   t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, undo ? 8000 : 2800);
 }
-const dlg = $('#dlg');
-function sheet(html) { dlg.innerHTML = html; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
+const dlg = $('#dlg'); dlg.addEventListener('close', () => { document.body.append(toastEl); if (toastEl.dataset.form) toastEl.hidden = true; edSave(); }); // 닫거나 뒤로 가도 손질한 사진은 남는다
+function sheet(html) { const t = toastEl.parentNode === dlg; dlg.innerHTML = html; if (t) dlg.append(toastEl); if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
 const top_ = t => `<div class="row between x"><h2 style="margin:0">${t}</h2><button type="button" class="link" data-do="close">닫기</button></div>`;
 function confirmSheet(title, body, label, yes) {
   sheet(`<div class="sheet">${top_(title)}<p>${body}</p><button class="btn bad line" id="yes">${label}</button></div>`);
@@ -147,8 +149,8 @@ function openForm(shop, id) {
 function drawForm() {
   const { item: i, shop } = draft, keys = PARTS[i.category];
   sheet(`<form id="itemf">${top_(draft.isNew ? (shop ? '살까 말까 한 옷 추가' : '옷 추가') : '수정')}
-  <div class="row"><div class="pic card" style="width:120px;flex:none;padding:0;overflow:hidden">${draft.photo ? `<img src="${draft.photo}" alt="">` : icon(i.category, i.color)}</div><div class="grow"><button type="button" class="btn line" data-do="item-photo">사진 ${draft.photo ? '바꾸기' : '넣기'}</button>${draft.photo ? '<button type="button" class="link" data-do="auto-cut">배경 자동 지우기</button><button type="button" class="link" data-do="photo-edit">사진 손질</button><button type="button" class="link" data-do="item-photo-del">사진 빼기</button>' : ''}</div></div>${draft.photo && !draft.raw ? '' : `<p class="mute">${i.category === '하의' ? '앞면이 보이게 펴고, 두 다리 사이를 조금 벌려 바로 위에서 찍으세요.' : i.category === '신발' ? '두 짝을 나란히 놓고 바로 위에서 찍으세요.' : '앞면이 보이게 펴고, 소매는 몸판에 닿지 않게만 벌리세요. 옆으로 펴도, 아래로 내려도 괜찮아요.'} 옷 전체가 사진 안에 들어와야 해요.</p>`}
-  ${draft.raw ? `<div><label class="check"><input type="checkbox" id="cut" ${draft.cut ? 'checked' : ''}>배경 지우기</label>${draft.cut && draft.how === 'color' ? `<label class="f">지우는 정도<input type="range" id="tol" min="8" max="90" value="${draft.tol}"></label>` : ''}<p class="mute">남은 배경은 ‘사진 손질’에서 지울 수 있어요. 배경 지우기를 다시 하면 손질한 내용은 사라져요.</p></div>` : ''}
+  <div class="row"><div class="pic card" style="width:120px;flex:none;padding:0;overflow:hidden">${draft.photo ? `<img src="${draft.photo}" alt="">` : icon(i.category, i.color)}</div><div class="grow"><button type="button" class="btn line" data-do="item-photo">사진 ${draft.photo ? '바꾸기' : '넣기'}</button>${draft.photo ? '<button type="button" class="link" data-do="auto-cut">배경 자동 지우기</button><button type="button" class="link" data-do="photo-edit">사진 손질</button>' + (isTop(draft) ? '<button type="button" class="link" data-do="neck-edit">목·옷걸이 정리</button>' : '') + '<button type="button" class="link" data-do="item-photo-del">사진 빼기</button>' : ''}</div></div>${draft.photo ? '' : `<p class="mute">${i.category === '하의' ? '앞면이 보이게 펴고, 두 다리 사이를 조금 벌려 바로 위에서 찍으세요.' : i.category === '신발' ? '두 짝을 나란히 놓고 바로 위에서 찍으세요.' : '앞면이 보이게 펴고, 소매는 편한 대로 두되 몸판 앞으로 접지 마세요. 몸판에서 조금 떼면 가장 잘 맞아요.'} 밝은 옷은 어두운 바닥, 어두운 옷은 밝은 바닥에서 찍으면 배경이 깔끔하게 지워져요. 옷 전체가 사진 안에 들어오면 작게 찍혀도 자동으로 키워요.</p>`}
+  ${draft.raw ? `<div><label class="check"><input type="checkbox" id="cut" ${draft.cut ? 'checked' : ''}>배경 지우기</label>${draft.cut && draft.how === 'color' ? `<label class="f">지우는 정도<input type="range" id="tol" min="8" max="90" value="${draft.tol}"></label>` : ''}<p class="mute">남은 배경과 기울기는 ‘사진 손질’에서 고칠 수 있어요. 배경 지우기를 다시 하면 손질한 내용은 사라져요.</p></div>` : ''}
   <label class="f">이름<input name="name" required maxlength="60" value="${esc(i.name)}" placeholder="예: 옥스포드 셔츠"></label>
   <div class="g2"><label class="f">종류<select name="category">${CATS.map(c => `<option ${c === i.category ? 'selected' : ''}>${c}</option>`).join('')}</select></label><label class="f">계절<select name="season">${SEASONS.map(c => `<option ${c === i.season ? 'selected' : ''}>${c}</option>`).join('')}</select></label></div>
   ${i.category === '신발' ? '' : `<div class="g2"><label class="f">신축성<select name="stretch">${STRETCH.map(c => `<option ${c === i.stretch ? 'selected' : ''}>${c}</option>`).join('')}</select></label><label class="f">두께<select name="thick">${THICK.map(c => `<option ${c === i.thick ? 'selected' : ''}>${c}</option>`).join('')}</select></label></div>`}
@@ -191,16 +193,30 @@ function askInch() {
   box.innerHTML = `<div class="card" style="border-color:var(--point)"><b>허리 ${odd}, 인치인가요?</b><p class="mute" style="margin:4px 0 10px">${odd}in이면 둘레 약 ${r1(odd * 2.54)}cm, cm 단면이면 둘레 ${r1(odd * 2)}cm예요.${S.profile.waist ? ` 내 허리는 ${S.profile.waist}cm예요.` : ''}</p><div class="g2"><button type="button" class="btn" data-do="inch-yes">인치예요</button><button type="button" class="btn line" data-do="inch-no">cm 단면이에요</button></div></div>`;
   return true;
 }
+// 사진은 바꾸는 즉시 저장한다. 처음 넣는 옷은 임시 이름으로 옷장에 들어간다
+const live = d => draft === d && !!$('#itemf');
+const freeName = (d, base) => { const used = new Set((d.shop ? S.shop : S.closet).map(i => i.name)); let n = 1, v = base; while (used.has(v)) v = `${base} ${++n}`; return v; }; // 임시 이름이 겹치면 번호를 붙인다
+async function keepPhoto(first, d = draft) {
+  const list = d.shop ? S.shop : S.closet; let it = list.find(i => i.id === d.item.id);
+  if (live(d)) readForm();
+  if (!it) {
+    if (!d.isNew) return false; // 그사이 삭제한 옷은 되살리지 않는다
+    if (!d.item.name) d.item.name = freeName(d, `${d.item.colorName} ${d.item.category}`.trim());
+    if (live(d)) drawForm(); // 임시 이름을 칸에도 보여 준다
+    it = cleanItem({ ...d.item, sample: false, at: Date.now() }, d.shop); list.unshift(it); d.item.id = it.id; d.isNew = false; if (d.shop) shopId = it.id;
+  } else { it.color = d.item.color; it.colorName = d.item.colorName; it.at = Date.now(); if (d.photo) it.sample = d.item.sample = false; if (first) { delete it.pos; delete it.fit; } }
+  const ok = await setPhoto(it.id, d.photo); if (live(d)) { readForm(); drawForm(); } render(); if (ok) toast(d.photo ? '사진을 저장했어요' : '사진을 뺐어요'); return ok;
+}
 async function saveForm() {
+  if (draft.running) { toast('사진을 마저 정리하고 저장할게요'); const d = draft; await d.running; if (!live(d)) return; }
   readForm();
   if (askInch()) { $('#inch').scrollIntoView({ block: 'center' }); return toast('허리 단위를 확인해 주세요'); }
   const list = draft.shop ? S.shop : S.closet, item = cleanItem({ ...draft.item, sample: false, at: Date.now() }, draft.shop);
   if (draft.shop) item.sizes = item.sizes.filter(s => Object.keys(s.m).length);
   const n = list.findIndex(i => i.id === item.id);
   if (n >= 0) list[n] = item; else list.unshift(item);
-  await setPhoto(item.id, draft.photo);
-  if (draft.shop) shopId = item.id;
-  await save(); dlg.close(); render(); toast('저장했어요');
+  if (draft.shop) shopId = item.id; draft.isNew = false;
+  const ok = await setPhoto(item.id, draft.photo); dlg.close(); render(); if (ok) toast('저장했어요');
 }
 function removeItem(shop, id) {
   const list = shop ? S.shop : S.closet, n = list.findIndex(i => i.id === id), [it] = list.splice(n, 1), ph = P[id];
@@ -220,6 +236,7 @@ function encode(c, fallback) { // WebP를 못 만드는 브라우저는 다른 �
   return w.startsWith('data:image/webp') ? w : c.toDataURL(fallback, 0.86);
 }
 async function toCanvas(src) { const im = await load(src), c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d', { willReadFrequently: true }).drawImage(im, 0, 0); return c; }
+const grow = async src => { const t = await trim(src); return t && encode(fitTo(await toCanvas(t), GARMENT, true), 'image/png'); }; // 빈 가장자리를 자르고 정해진 크기로 키운다
 async function trim(src) { // 투명한 가장자리를 잘라 저장한다
   const c = await toCanvas(src), w = c.width, h = c.height, a = c.getContext('2d').getImageData(0, 0, w, h).data;
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
@@ -250,11 +267,10 @@ async function cutout(src, tol) {
   for (let i = 0; i < h; i++) { push(i * w); push(i * w + w - 1); }
   while (q.length) { const p = q.pop(), px = p % w; if (px) push(p - 1); if (px < w - 1) push(p + 1); if (p >= w) push(p - w); if (p < w * (h - 1)) push(p + w); }
   let gone = 0;
-  for (let p = 0; p < w * h; p++) if (seen[p]) { a[p * 4 + 3] = 0; gone++; }
+  for (let p = 0; p < w * h; p++) gone += seen[p];
   const share = gone / (w * h);
   if (share < 0.04 || share > 0.97) return null;
-  x.putImageData(d, 0, 0);
-  return c.toDataURL('image/png');
+  return keepMask(c, Float32Array.from(seen, v => 1 - v)).toDataURL('image/png');
 }
 // ---------- 옷만 남기기 (휴대폰 안에서만 계산) ----------
 const mpAt = n => new URL('mp/v2/' + n, location.href).href, mpWasm = () => ({ wasmLoaderPath: mpAt('vision_wasm_internal.js'), wasmBinaryPath: mpAt('vision_wasm_internal.wasm') });
@@ -268,15 +284,32 @@ async function touchMask(c, x, y) { // 누른 곳에 있는 물건의 윤곽(0~1
 const TAPS = { 하의: [[0.5, 0.2], [0.5, 0.3], [0.35, 0.5], [0.65, 0.5], [0.35, 0.7], [0.65, 0.7]], 신발: [[0.3, 0.5], [0.7, 0.5], [0.5, 0.35], [0.5, 0.65], [0.5, 0.5]], 그밖: [[0.5, 0.35], [0.5, 0.5], [0.5, 0.65], [0.38, 0.45], [0.62, 0.45], [0.5, 0.25]] };
 function keepMask(c, m, keep = true) { // 윤곽 안만 남기거나(keep) 윤곽 안을 지운다
   const x = c.getContext('2d', { willReadFrequently: true }), d = x.getImageData(0, 0, c.width, c.height);
-  for (let p = 0; p < m.length; p++) { const v = Math.max(0, Math.min(1, (m[p] - 0.4) / 0.2)); d.data[p * 4 + 3] *= keep ? v : 1 - v; }
+  if (keep) d.data.set(Fit.refine(d, m, 2).data); // 가장자리를 고르고 배경색이 섞인 테두리를 옷 색으로 바꾼다
+  else for (let p = 0; p < m.length; p++) d.data[p * 4 + 3] *= 1 - Math.max(0, Math.min(1, (m[p] - 0.4) / 0.2));
   x.putImageData(d, 0, 0); return c;
 }
+const GARMENT = 1000; // 저장하는 옷 사진의 긴 변. 작게 찍힌 옷도 이 크기로 맞춘다
+function fitTo(c, max, up) { const k = max / Math.max(c.width, c.height); if (k >= 1 && !up || k === 1) return c; const o = document.createElement('canvas'); o.width = Math.max(1, Math.round(c.width * k)); o.height = Math.max(1, Math.round(c.height * k)); const x = o.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, o.width, o.height); return o; }
+const hasHole = c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 64) if (d[i] < 250) return true; return false; };
 async function garmentMask(c, category) { // 여러 곳을 눌러 보고 옷 윤곽을 정한다
   const flat = onWhite(c), ms = []; for (const [x, y] of TAPS[category] || TAPS.그밖) ms.push(await touchMask(flat, x, y));
-  return Fit.vote(ms, c.width, c.height, category === '신발');
+  const pair = category === '신발', m = Fit.vote(ms, c.width, c.height, pair); return m && Fit.tidy(m, flat.getContext('2d').getImageData(0, 0, c.width, c.height).data, c.width, c.height, pair);
 }
 async function cutGarment(src, category) {
-  const c = await toCanvas(src), m = await garmentMask(c, category); return m && keepMask(c, m).toDataURL('image/png');
+  const big = await toCanvas(src), small = fitTo(big, 900), first = await garmentMask(small, category); if (!first) return null;
+  const w = small.width, h = small.height; let x0 = w, y0 = h, x1 = -1, y1 = -1; const rows = new Uint32Array(h), cols = new Uint32Array(w);
+  for (let p = 0; p < first.length; p++) if (first[p] > 0.5) { rows[p / w | 0]++; cols[p % w]++; }
+  const few = Math.max(2, w / 200); for (let y = 0; y < h; y++) if (rows[y] > few) { y0 = Math.min(y0, y); y1 = y; } for (let x = 0; x < w; x++) if (cols[x] > few) { x0 = Math.min(x0, x); x1 = x; }
+  if (x1 < x0 || y1 < y0) return null;
+  const pad = Math.max(x1 - x0, y1 - y0) * 0.08, k = big.width / w, X0 = Math.max(0, x0 - pad), Y0 = Math.max(0, y0 - pad), X1 = Math.min(w, x1 + 1 + pad), Y1 = Math.min(h, y1 + 1 + pad);
+  const c = fitTo(copyCanvas(big, X0 * k, Y0 * k, Math.round((X1 - X0) * k), Math.round((Y1 - Y0) * k)), GARMENT, true); let m = null;
+  const at = (x, y) => { const u = Math.max(0, Math.min(w - 1.001, X0 + (x + 0.5) / c.width * (X1 - X0) - 0.5)), v = Math.max(0, Math.min(h - 1.001, Y0 + (y + 0.5) / c.height * (Y1 - Y0) - 0.5)), i = u | 0, j = v | 0, a = u - i, b = v - j, p = j * w + i; return (first[p] * (1 - a) + first[p + 1] * a) * (1 - b) + (first[p + w] * (1 - a) + first[p + w + 1] * a) * b; };
+  if ((X1 - X0) * (Y1 - Y0) < w * h * 0.8) { // 작게 찍혔을 때만 한 번 더. 두 결과가 비슷할 때만 믿는다
+    const again = await garmentMask(c, category); let n = 0, u = 0; if (again) for (let y = 0; y < c.height; y += 4) for (let x = 0; x < c.width; x += 4) { const s = again[y * c.width + x] > 0.5, t = at(x, y) > 0.5; n += s && t; u += s || t; }
+    if (n > u * 0.8) m = again;
+  }
+  if (!m) { m = new Float32Array(c.width * c.height); for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) m[y * c.width + x] = at(x, y); }
+  const raw = c.toDataURL('image/jpeg', 0.92); return { raw: hasHole(c) ? c.toDataURL('image/png') : raw, work: keepMask(c, m).toDataURL('image/png') };
 }
 async function mainColor(src) { // 가운데 부분의 중앙값
   const im = await load(src), c = document.createElement('canvas'); c.width = c.height = 40;
@@ -286,37 +319,60 @@ async function mainColor(src) { // 가운데 부분의 중앙값
   if (!ch[0].length) return null;
   return '#' + ch.map(v => v.sort((m, n) => m - n)[v.length >> 1].toString(16).padStart(2, '0')).join('');
 }
-async function applyPhoto(first) {
-  const my = draft, job = my.job = (my.job || 0) + 1; let cut = null;
-  if (draft.cut && draft.how !== 'color') {
+function applyPhoto(first) { const d = draft, p = d.running = cutPhoto(first).finally(() => { if (d.running === p) d.running = null; }); return p; }
+async function cutPhoto(first) {
+  const my = draft, job = my.job = (my.job || 0) + 1; let cut = null, raw = draft.raw;
+  const old = () => my.job !== job; // 그사이 다른 사진을 골랐다
+  if (my.cut && my.how !== 'color') {
     toast(picker ? '옷만 남기는 중이에요' : '옷만 남기는 중이에요. 처음 한 번은 도구를 받느라 조금 걸려요');
     await new Promise(r => setTimeout(r, 60));
-    try { cut = await cutGarment(draft.raw, $('#itemf')?.elements.category.value || draft.item.category); if (cut) toast('배경을 지웠어요'); } catch (e) { console.warn(e); }
-    if (draft !== my || my.job !== job) return; // 그사이 창을 닫았거나 다른 사진을 골랐다
-    if (!cut) draft.how = 'color';
+    try { const r = await cutGarment(my.raw, live(my) ? $('#itemf').elements.category.value : my.item.category); if (r) ({ raw, work: cut } = r); } catch (e) { console.warn(e); }
+    if (old()) return;
+    if (!cut) my.how = 'color';
   }
-  if (draft.cut && !cut) cut = await cutout(draft.raw, draft.tol);
-  if (draft.cut && !cut) { draft.cut = false; toast('배경을 구분하지 못해 원본 사진을 써요'); }
-  const work = cut || draft.raw, photo = await trim(work);
-  if (draft !== my || my.job !== job || !$('#itemf')) return;
-  readForm(); // 처리하는 동안 입력한 내용 보존
-  draft.work = work; draft.photo = photo;
-  if (first) { const c = await mainColor(draft.photo); if (c) { draft.item.color = c; draft.item.colorName = colorName(c); } delete draft.item.pos; delete draft.item.fit; }
-  drawForm();
+  if (!cut) raw = encode(fitTo(await toCanvas(my.raw), GARMENT), 'image/png');
+  if (my.cut && !cut) cut = await cutout(raw, my.tol);
+  if (my.cut && !cut) { my.cut = false; toast('배경을 구분하지 못해 원본 사진을 써요'); }
+  const work = cut || raw, photo = await grow(work), color = first && photo ? await mainColor(photo) : null; if (old() || !photo) return;
+  if (live(my)) readForm(); // 처리하는 동안 입력한 내용 보존
+  my.work = work; my.photo = photo; my.raw = raw;
+  if (first) { if (color) { my.item.color = color; my.item.colorName = colorName(color); } delete my.item.pos; delete my.item.fit; }
+  if (live(my)) drawForm(); const ok = await keepPhoto(first, my); // 창을 먼저 닫았어도 저장은 끝까지 한다
+  if (ok && cut && isTop(my) && live(my)) { const c = await toCanvas(work); if (live(my) && Fit.neckJunk(pixels(c))) toast('목 부분에 옷걸이나 마네킹이 남은 것 같아요', () => { if (live(my)) act['neck-auto'](); }, '한 번에 지우기'); toastEl.dataset.form = 1; } // 창을 닫으면 쓸모없는 알림이라 함께 닫는다
 }
+const isTop = d => ['상의', '아우터'].includes(d.item.category), pixels = c => c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height);
 
 // ---------- 사진 손질 ----------
 let E = null; // base: 원본, cur: 손질 중
-async function openEditor() {
-  const cur = await toCanvas(draft.work || draft.photo), base = await toCanvas(draft.raw || draft.photo);
-  E = { base, cur, tool: 'tapoff', size: 36, undo: [], crop: null, color: '', last: null };
-  sheet(`<div class="sheet"><h2 style="margin:0">사진 손질</h2><div id="edbar"></div><div style="text-align:center"><canvas id="ed" class="checker"></canvas></div><div class="g2"><button class="btn line" data-do="ed-cancel">취소</button><button class="btn" data-do="ed-done">완료</button></div></div>`);
-  drawEditorBar(); paintEditor();
+let edTimer = 0, edJob = Promise.resolve(true);
+const edNote = (e, s) => { const n = $('#edsaved'); if (n && E === e) n.textContent = s; };
+const edSoon = () => { if (!E) return; edNote(E, '저장 중…'); E.dirty = true; clearTimeout(edTimer); edTimer = setTimeout(edSave, 400); }; // 손을 떼고 0.4초 뒤 저장
+function edSave() { // 지금 상태를 찍어 줄에 세운다. 캔버스는 고칠 때마다 새로 만들므로 찍어 둔 것은 바뀌지 않는다
+  clearTimeout(edTimer); const e = E; if (!e?.dirty) return edJob; if (e.last && dlg.open) { edSoon(); return edJob; }
+  e.dirty = false; const shot = { cur: e.cur, base: e.base, turned: e.turned, color: e.color, rev: e.rev = (e.rev || 0) + 1 };
+  return edJob = edJob.then(() => edWrite(e, shot)).catch(x => { console.warn(x); edNote(e, '저장하지 못했어요'); return false; });
+}
+async function edWrite(e, shot) {
+  if (e.off || shot.rev !== e.rev) return true; // 취소했거나 뒤에 더 새로운 상태가 기다린다
+  const d = e.draft, work = shot.cur.toDataURL('image/png'), photo = await grow(work); if (e.off) return true;
+  if (!photo) { edNote(e, '남은 옷이 없어 저장하지 않았어요'); return false; }
+  d.raw = shot.base.toDataURL('image/png'); d.work = work; d.photo = photo; d.how = 'auto';
+  if (shot.color) { d.item.color = shot.color; d.item.colorName = colorName(shot.color); }
+  const fit = shot.turned ? null : e.before.fit; for (const i of [d.item, (d.shop ? S.shop : S.closet).find(i => i.id === d.item.id)]) if (i) { if (fit) i.fit = fit; else delete i.fit; }
+  const it = (d.shop ? S.shop : S.closet).find(i => i.id === d.item.id); if (!it) return false;
+  it.color = d.item.color; it.colorName = d.item.colorName; it.at = Date.now(); it.sample = d.item.sample = false;
+  const ok = await setPhoto(it.id, photo); render(); edNote(e, !ok ? '저장하지 못했어요' : e.dirty || shot.rev !== e.rev ? '저장 중…' : '저장됨'); return ok;
+}
+async function openEditor(tool = 'tapoff') {
+  const my = draft; await edJob; const cur = await toCanvas(my.work || my.photo), base = await toCanvas(my.raw || my.photo); if (!live(my)) return;
+  E = { draft: my, base, cur, tool, turned: false, neck: null, size: 36, undo: [], crop: null, color: '', last: null, view: { k: 1, x: 0, y: 0 }, fingers: new Map(), before: { raw: draft.raw, work: draft.work, photo: draft.photo, fit: draft.item.fit, color: draft.item.color, colorName: draft.item.colorName } };
+  sheet(`<div class="sheet"><div class="row between"><h2 style="margin:0">사진 손질</h2><span class="mute" id="edsaved" role="status"></span></div><div id="edbar"></div><div style="text-align:center"><div class="edwrap"><canvas id="ed" class="checker"></canvas></div></div><div class="g2"><button class="btn line" data-do="ed-cancel">고치기 전으로</button><button class="btn" data-do="ed-done">완료</button></div></div>`);
+  if (tool === 'neck') neckOf(); drawEditorBar(); paintEditor();
 }
 function drawEditorBar() {
-  const tap = { tapoff: '남은 배경을 누르면 한 번에 지워져요. 잘못되면 되돌리기를 누르세요.', tapon: '잘못 지워진 옷 부분을 누르면 다시 살아나요.' }[E.tool], tools = [['tapoff', '눌러 지우기'], ['tapon', '눌러 살리기'], ['erase', '지우개'], ['restore', '복구'], ['crop', '자르기'], ['pick', '색 찍기']];
+  const tap = { tapoff: '남은 배경을 누르면 한 번에 지워져요. 잘못되면 되돌리기를 누르세요.', tapon: '잘못 지워진 옷 부분을 누르면 다시 살아나요.', move: '두 손가락으로 벌리면 커지고, 한 손가락으로 끌면 움직여요.' }[E.tool], tools = [['tapoff', '눌러 지우기'], ['tapon', '눌러 살리기'], ...(isTop(E.draft) ? [['neck', '목·옷걸이']] : []), ['erase', '지우개'], ['restore', '복구'], ['move', '확대·이동'], ['turn', '회전'], ['crop', '자르기'], ['pick', '색 찍기']];
   $('#edbar').innerHTML = `<div class="wrap">${tools.map(([k, n]) => `<button class="chip" aria-pressed="${E.tool === k}" data-do="tool" data-v="${k}">${n}</button>`).join('')}<button class="link" data-do="ed-undo" ${E.undo.length ? '' : 'disabled style="opacity:.4"'}>되돌리기</button></div>
-  ${tap ? `<p class="mute" role="status" style="min-height:52px;padding-top:14px">${E.busy ? '찾는 중이에요…' : tap}</p>` : E.tool === 'crop' ? `<div class="row" style="min-height:52px"><p class="mute grow">남길 부분을 끌어서 표시하세요.</p><button class="btn line auto" data-do="ed-crop" ${E.crop ? '' : 'disabled'}>자르기</button></div>` : E.tool === 'pick' ? `<p class="mute" style="min-height:52px;padding-top:14px">${E.color ? `<i class="dot" style="background:${E.color}"></i>${colorName(E.color)}` : '옷에서 대표 색을 눌러 주세요.'}</p>` : `<label class="f">붓 크기<input type="range" id="brush" min="6" max="120" value="${E.size}"></label>`}`;
+  ${E.tool === 'neck' ? `<div style="display:grid;gap:8px;margin-top:10px"><button class="btn" data-do="neck-auto">남은 목·옷걸이 한 번에 지우기</button><p class="mute">잘 안 지워지면 점선을 끌어 맞춘 뒤 아래 버튼을 누르세요.</p><div class="g2"><label class="f">너비<input type="range" id="neckw" min="4" max="36" value="${E.neck ? Math.round(E.neck.rx / E.neck.bw * 100) : 17}"></label><label class="f">깊이<input type="range" id="neckh" min="2" max="60" value="${E.neck ? Math.round(E.neck.ry / E.neck.bw * 100) : 18}"></label></div><div class="row"><button class="btn line" data-do="neck-cut">점선 안 지우기</button><button class="btn line" data-do="neck-back">점선 안 되살리기</button></div></div>` : E.tool === 'turn' ? `<div class="row"><button class="btn line" data-do="ed-turn" data-v="-90">왼쪽 90°</button><button class="btn line" data-do="ed-turn" data-v="90">오른쪽 90°</button></div><label class="f">기울기 <span id="tiltv">0°</span><input type="range" id="tilt" min="-45" max="45" value="0"></label>` : tap ? `<p class="mute" role="status" style="min-height:52px;padding-top:14px">${E.busy ? '찾는 중이에요…' : tap}</p>${E.tool === 'move' ? '<div class="row"><button class="btn line" data-do="ed-zoom" data-v="0.67">작게</button><button class="btn line" data-do="ed-zoom" data-v="1.5">크게</button><button class="btn line" data-do="ed-zoom" data-v="0">전체 보기</button></div>' : ''}` : E.tool === 'crop' ? `<div class="row" style="min-height:52px"><p class="mute grow">남길 부분을 끌어서 표시하세요.</p><button class="btn line auto" data-do="ed-crop" ${E.crop ? '' : 'disabled'}>자르기</button></div>` : E.tool === 'pick' ? `<p class="mute" style="min-height:52px;padding-top:14px">${E.color ? `<i class="dot" style="background:${E.color}"></i>${colorName(E.color)}` : '옷에서 대표 색을 눌러 주세요.'}</p>` : `<label class="f">붓 크기<input type="range" id="brush" min="6" max="120" value="${E.size}"></label>`}`;
 }
 function paintEditor() {
   const c = $('#ed'), w = E.cur.width, h = E.cur.height;
@@ -324,14 +380,37 @@ function paintEditor() {
   const x = c.getContext('2d'); x.clearRect(0, 0, w, h);
   if (E.tool === 'restore' || E.tool === 'tapon') { x.globalAlpha = 0.25; x.drawImage(E.base, 0, 0); x.globalAlpha = 1; }
   x.drawImage(E.cur, 0, 0);
+  if (E.tool === 'neck' && E.neck) for (const [col, off] of [['#1c1b19', 0], ['#fff', 1]]) { neckPath(x, E.neck); x.strokeStyle = col; x.lineWidth = Math.max(2, w / 250); x.setLineDash([w / 60, w / 60]); x.lineDashOffset = off * w / 60; x.stroke(); x.setLineDash([]); }
   if (E.crop) { const [a, b, W, H] = E.crop; x.fillStyle = '#1c1b1980'; x.beginPath(); x.rect(0, 0, w, h); x.rect(a, b, W, H); x.fill('evenodd'); x.strokeStyle = '#fff'; x.lineWidth = Math.max(2, w / 200); x.strokeRect(a, b, W, H); }
 }
+// 목 자리: 옷깃 가운데의 타원과 그 위쪽 전부
+function neckOf() { const z = E.neck ||= Fit.neckZone(pixels(E.cur)); if (!z) toast('목 자리를 찾지 못했어요. 지우개를 써 주세요'); return z; }
+function neckPath(x, z) { x.beginPath(); x.moveTo(z.x - z.rx, 0); x.lineTo(z.x - z.rx, z.y); x.ellipse(z.x, z.y, z.rx, z.ry, 0, Math.PI, 0, true); x.lineTo(z.x + z.rx, 0); x.closePath(); }
+function neckEdit(back) {
+  if (E.busy || !neckOf()) return; remember(); const x = E.cur.getContext('2d'); x.save();
+  if (back) { neckPath(x, E.neck); x.clip(); x.drawImage(E.base, 0, 0); } else { x.globalCompositeOperation = 'destination-out'; x.filter = 'blur(1px)'; neckPath(x, E.neck); x.fill(); }
+  x.restore(); drawEditorBar(); paintEditor();
+}
+function neckAuto() {
+  if (E.busy) return; const d = pixels(E.cur), m = Fit.neckJunk(d); if (!m) return toast('옷 색과 다른 부분을 찾지 못했어요. 점선을 맞춰 지워 주세요');
+  remember(); keepMask(E.cur, Float32Array.from(m, (v, p) => v ? 0 : d.data[p * 4 + 3] / 255)); drawEditorBar(); paintEditor(); toast('목 부분을 지웠어요', () => { if (E) act['ed-undo'](); }); toastEl.dataset.form = 1;
+}
+function setView(k, x, y) { // 손질 화면만 크게 본다. 사진은 그대로다
+  const w = $('.edwrap'), W = w.clientWidth, H = w.clientHeight; k = Math.max(1, Math.min(8, k));
+  E.view = { k, x: Math.min(0, Math.max(W - W * k, x)), y: Math.min(0, Math.max(H - H * k, y)) }; $('#ed').style.transform = `translate(${E.view.x}px,${E.view.y}px) scale(${k})`;
+}
+function zoomAt(k, cx, cy) { const v = E.view, n = Math.max(1, Math.min(8, k)); setView(n, cx - (cx - v.x) / v.k * n, cy - (cy - v.y) / v.k * n); }
+function turned(c, deg) { // 잘리지 않게 넓혀서 돌린다
+  const t = deg * Math.PI / 180, n = Math.abs(Math.sin(t)), m = Math.abs(Math.cos(t)), o = document.createElement('canvas'); o.width = Math.round(c.width * m + c.height * n); o.height = Math.round(c.width * n + c.height * m);
+  const x = o.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.translate(o.width / 2, o.height / 2); x.rotate(t); x.drawImage(c, -c.width / 2, -c.height / 2); return o;
+}
+function turnEditor(deg) { if (!deg || E.busy) return; remember(); E.base = turned(E.base, deg); E.cur = turned(E.cur, deg); E.turned = true; E.crop = E.neck = null; setView(1, 0, 0); drawEditorBar(); paintEditor(); }
 const copyCanvas = (c, a = 0, b = 0, w = c.width, h = c.height) => { const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d', { willReadFrequently: true }).drawImage(c, -a, -b); return o; };
-function remember() { E.undo.push({ base: E.base, cur: E.cur }); if (E.undo.length > 10) E.undo.shift(); E.cur = copyCanvas(E.cur); }
+function remember() { E.undo.push({ base: E.base, cur: E.cur, turned: E.turned }); if (E.undo.length > 10) E.undo.shift(); E.cur = copyCanvas(E.cur); edSoon(); }
 function cropEditor() {
   if (!E.crop) return;
   const [a, b, w, h] = E.crop.map(Math.round); remember();
-  E.base = copyCanvas(E.base, a, b, w, h); E.cur = copyCanvas(E.cur, a, b, w, h); E.crop = null; drawEditorBar(); paintEditor();
+  E.base = copyCanvas(E.base, a, b, w, h); E.cur = copyCanvas(E.cur, a, b, w, h); E.crop = E.neck = null; setView(1, 0, 0); drawEditorBar(); paintEditor();
 }
 function brush(from, to) {
   const x = E.cur.getContext('2d'), rad = E.size / 2 * E.k;
@@ -348,7 +427,7 @@ async function tapEditor(q, on) { // 누른 물건 하나를 통째로 지우거
   if (E.busy) return; const my = E; E.busy = true; drawEditorBar(); await new Promise(r => setTimeout(r, 40));
   try {
     const w = E.cur.width, h = E.cur.height, at = Math.min(h - 1, Math.floor(q[1])) * w + Math.min(w - 1, Math.floor(q[0]));
-    if (!on && my.wearOf !== my.base) { const g = await garmentMask(my.base, draft.item.category); if (E !== my) return; my.wear = g; my.wearOf = my.base; }
+    if (!on && my.wearOf !== my.base) { const g = await garmentMask(my.base, my.draft.item.category); if (E !== my) return; my.wear = g; my.wearOf = my.base; }
     if (!on && my.wear && my.wear[at] < 0.5) { remember(); keepMask(E.cur, my.wear); return; } // 옷 바깥을 눌렀으면 배경을 모두 지운다
     const m = await touchMask(onWhite(on ? E.base : E.cur), q[0] / w, q[1] / h); if (E !== my) return;
     const a = E.cur.getContext('2d').getImageData(0, 0, w, h).data; let all = 0, hit = 0; for (let p = 0; p < m.length; p++) if (a[p * 4 + 3] > 128) { all++; if (m[p] > 0.5) hit++; }
@@ -358,25 +437,39 @@ async function tapEditor(q, on) { // 누른 물건 하나를 통째로 지우거
   finally { my.busy = false; if (E === my && $('#edbar')) { drawEditorBar(); paintEditor(); } }
 }
 const edPoint = e => { const c = $('#ed').getBoundingClientRect(); E.k = E.cur.width / c.width; return [Math.max(0, Math.min(E.cur.width, (e.clientX - c.left) * E.k)), Math.max(0, Math.min(E.cur.height, (e.clientY - c.top) * E.k))]; };
+// 두 손가락 확대는 어느 도구에서나 된다
+function edGrab() { const r = $('.edwrap').getBoundingClientRect(), t = [...E.fingers.values()]; E.hold = t.length ? { c: center(t), d: spread(t), v: { ...E.view }, l: r.left, t: r.top } : null; }
 document.addEventListener('pointerdown', e => {
-  if (e.target.id !== 'ed' || !e.isPrimary) return;
+  if (e.target.id !== 'ed' || !E || E.fingers.size > 1) return;
+  E.fingers.set(e.pointerId, [e.clientX, e.clientY]); edGrab();
+  if (E.fingers.size === 2) { e.target.setPointerCapture(e.pointerId); clearTimeout(E.tapWait); if (E.last && (E.tool === 'erase' || E.tool === 'restore')) { const u = E.undo.pop(); if (u) { E.base = u.base; E.cur = u.cur; E.turned = u.turned; } } if (E.tool === 'crop') E.crop = null; E.last = null; paintEditor(); }
+}, true);
+document.addEventListener('pointermove', e => {
+  if (!E?.hold || !E.fingers.has(e.pointerId)) return; E.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (E.fingers.size < 2 && E.tool !== 'move') return;
+  const h = E.hold, t = [...E.fingers.values()], c = center(t), k = Math.max(1, Math.min(8, h.v.k * (h.d ? spread(t) / h.d : 1))); setView(k, c[0] - h.l - (h.c[0] - h.l - h.v.x) / h.v.k * k, c[1] - h.t - (h.c[1] - h.t - h.v.y) / h.v.k * k);
+}, true);
+for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, e => { if (E?.fingers.delete(e.pointerId)) edGrab(); }, true);
+document.addEventListener('pointerdown', e => {
+  if (e.target.id !== 'ed' || !E || !e.isPrimary) return;
   const q = edPoint(e); e.target.setPointerCapture(e.pointerId);
+  if (E.tool === 'move' || E.tool === 'turn' || E.fingers.size > 1) return;
   if (E.tool === 'pick') {
     const a = E.cur.getContext('2d').getImageData(Math.max(0, q[0] - 3), Math.max(0, q[1] - 3), 7, 7).data, t = [0, 0, 0]; let n = 0;
     for (let i = 0; i < a.length; i += 4) if (a[i + 3] > 200) { n++; t.forEach((_, k) => { t[k] += a[i + k]; }); }
-    if (n) { E.color = '#' + t.map(v => Math.round(v / n).toString(16).padStart(2, '0')).join(''); drawEditorBar(); }
+    if (n) { E.color = '#' + t.map(v => Math.round(v / n).toString(16).padStart(2, '0')).join(''); drawEditorBar(); edSoon(); }
     return;
   }
-  if (E.tool === 'tapoff' || E.tool === 'tapon') return tapEditor(q, E.tool === 'tapon');
+  if (E.tool === 'tapoff' || E.tool === 'tapon') { const on = E.tool === 'tapon'; E.tapWait = setTimeout(() => E && tapEditor(q, on), 180); return; } // 두 번째 손가락이 닿으면 확대로 본다
   if (E.busy) return;
-  E.last = q;
+  E.last = q; if (E.tool === 'neck') return;
   if (E.tool === 'crop') { E.start = q; return; }
   remember(); brush(q, q);
 });
 document.addEventListener('pointermove', e => {
   if (!E?.last || e.target.id !== 'ed' || !e.isPrimary) return;
   const q = edPoint(e);
-  if (E.tool === 'crop') { const s = E.start; E.crop = [Math.min(s[0], q[0]), Math.min(s[1], q[1]), Math.abs(q[0] - s[0]), Math.abs(q[1] - s[1])]; paintEditor(); } else brush(E.last, q);
+  if (E.tool === 'crop') { const s = E.start; E.crop = [Math.min(s[0], q[0]), Math.min(s[1], q[1]), Math.abs(q[0] - s[0]), Math.abs(q[1] - s[1])]; paintEditor(); } else if (E.tool === 'neck') { const z = E.neck; if (z) { z.x += q[0] - E.last[0]; z.y += q[1] - E.last[1]; paintEditor(); } } else brush(E.last, q);
   E.last = q;
 });
 for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, e => { if (!E?.last || !e.isPrimary) return; E.last = null; if (E.crop && (E.crop[2] < 20 || E.crop[3] < 20)) { E.crop = null; paintEditor(); } if ($('#edbar')) drawEditorBar(); });
@@ -437,12 +530,12 @@ function vFit() {
   initLook();
   const w = wear(), h = harmony(w, S.profile.tone);
   if (mode === 'photo' && !P.me) mode = 'doll';
-  if (!w[layer]) layer = SLOTS.map(x => x[0]).find(k => w[k]) || 'top';
+  if (!w[layer] && !(layer === 'body' && mode === 'photo' && auto && P.me)) layer = SLOTS.map(x => x[0]).find(k => w[k]) || 'top';
   return `<section class="tab"><div><h1>코디·착용</h1><p class="mute">마네킹은 내 치수와 옷 실측 비율로 그려요.</p></div>
   <div class="card"><div class="row between" style="margin-bottom:10px"><div class="wrap"><button class="chip" aria-pressed="${mode === 'doll'}" data-do="mode" data-v="doll">마네킹</button><button class="chip" aria-pressed="${mode === 'photo'}" data-do="mode" data-v="photo">내 사진</button></div><button class="link" data-do="export">이미지 저장</button></div>
   <div class="stage ${mode === 'photo' ? 'photo-mode' : ''}" id="stage"><canvas id="cv" width="720" height="960" role="img" aria-label="선택한 옷을 입힌 미리보기"></canvas><div class="scan"></div></div>
   <div class="wrap" style="margin-top:10px"><button class="chip" aria-pressed="${tucked()}" data-do="tuck">상의 넣어 입기</button></div>
-  ${mode === 'photo' ? `<label class="check"><input type="checkbox" data-change="auto" ${auto ? 'checked' : ''}>몸에 맞춰 입히기</label>${auto ? `<p class="mute" id="fitnote" role="status" style="margin:4px 0 10px">${fitNote}</p><div class="wrap">${fitItems().map(k => `<button class="chip" aria-pressed="${layer === k}" data-do="layer" data-v="${k}">${k === 'top' ? '상의 고치기' : '하의 고치기'}</button>`).join('')}</div>${fitItems().includes(layer) ? `<div class="g2" style="margin-top:14px">${[['Z0', '전체 너비'], ['Z1', '전체 길이'], ['V0', layer === 'top' ? '소매 폭' : '바지통']].map(([k, n]) => `<label class="f">${n}<input type="range" data-fit="${k}" min="-40" max="60" value="${find(look[layer]).fit?.[k[0]]?.[k[1]] || 0}"></label>`).join('')}</div>` : ''}<button class="link" data-do="fit-reset">처음 맞춤으로 되돌리기</button>` : ''}` : ''}${mode === 'photo' && !auto ? `<p class="mute" style="margin:10px 0">옷을 고른 뒤 끌어서 옮기고, 두 손가락으로 크기를 맞추세요. 위치는 옷마다 저장돼요.</p><div class="wrap">${SLOTS.filter(([k]) => w[k]).map(([k, n]) => `<button class="chip" aria-pressed="${layer === k}" data-do="layer" data-v="${k}">${n}</button>`).join('')}</div><div class="row" style="margin-top:4px"><button class="link" data-do="front">앞으로</button><button class="link" data-do="back">뒤로</button><button class="link" data-do="pos-reset">위치 초기화</button></div><div class="g2"><label class="f">너비<input type="range" data-pos="w" min="5" max="130" value="${Math.round((posOf(layer)?.w || 0.4) * 100)}"></label><label class="f">길이<input type="range" data-pos="h" min="3" max="110" value="${Math.round((posOf(layer)?.h || 0.4) * 100)}"></label></div><label class="f">진하기<input type="range" data-pos="o" min="20" max="100" value="${Math.round((posOf(layer)?.o ?? 1) * 100)}"></label>` : ''}</div>
+  ${mode === 'photo' ? `<label class="check"><input type="checkbox" data-change="auto" ${auto ? 'checked' : ''}>몸에 맞춰 입히기</label>${auto ? `<p class="mute" id="fitnote" role="status" style="margin:4px 0 10px">${fitNote}</p><div class="wrap">${fitItems().map(k => `<button class="chip" aria-pressed="${layer === k}" data-do="layer" data-v="${k}">${k === 'top' ? '상의 고치기' : '하의 고치기'}</button>`).join('')}${fitItems().length ? `<button class="chip" aria-pressed="${layer === 'body'}" data-do="layer" data-v="body">몸 기준점</button>` : ''}</div>${layer === 'body' ? '<p class="mute" style="margin-top:10px">어깨, 팔꿈치, 손목, 골반, 무릎, 발목 점을 한 번만 맞춰 두면 모든 옷에 쓰여요.</p>' : ''}${fitItems().includes(layer) ? `<div class="g2" style="margin-top:14px">${[['Z0', '전체 너비'], ['Z1', '전체 길이'], ['V0', layer === 'top' ? '소매 폭' : '바지통']].map(([k, n]) => `<label class="f">${n}<input type="range" data-fit="${k}" min="-40" max="60" value="${find(look[layer]).fit?.[k[0]]?.[k[1]] || 0}"></label>`).join('')}</div>` : ''}<button class="link" data-do="fit-reset">처음 맞춤으로 되돌리기</button>` : ''}` : ''}${mode === 'photo' && !auto ? `<p class="mute" style="margin:10px 0">옷을 고른 뒤 끌어서 옮기고, 두 손가락으로 크기를 맞추세요. 위치는 옷마다 저장돼요.</p><div class="wrap">${SLOTS.filter(([k]) => w[k]).map(([k, n]) => `<button class="chip" aria-pressed="${layer === k}" data-do="layer" data-v="${k}">${n}</button>`).join('')}</div><div class="row" style="margin-top:4px"><button class="link" data-do="front">앞으로</button><button class="link" data-do="back">뒤로</button><button class="link" data-do="pos-reset">위치 초기화</button></div><div class="g2"><label class="f">너비<input type="range" data-pos="w" min="5" max="130" value="${Math.round((posOf(layer)?.w || 0.4) * 100)}"></label><label class="f">길이<input type="range" data-pos="h" min="3" max="110" value="${Math.round((posOf(layer)?.h || 0.4) * 100)}"></label></div><label class="f">진하기<input type="range" data-pos="o" min="20" max="100" value="${Math.round((posOf(layer)?.o ?? 1) * 100)}"></label>` : ''}</div>
   <div class="card"><h2>옷 고르기</h2><div class="g2">${SLOTS.map(([k, c]) => `<label class="f">${c}<select data-change="slot" data-slot="${k}">${k === 'top' || k === 'bottom' ? '' : '<option value="">안 함</option>'}${S.closet.filter(i => i.category === c).map(i => opt(i, k)).join('')}${S.shop.some(i => i.category === c) ? `<optgroup label="살까 말까">${S.shop.filter(i => i.category === c).map(i => opt(i, k)).join('')}</optgroup>` : ''}</select></label>`).join('')}</div></div>
   ${h ? `<div class="card"><div class="row between"><h2 style="margin:0">배색 점수</h2><span class="score">${h.score}<small>점</small></span></div><ul>${h.why.map(x => `<li>${x}</li>`).join('')}</ul><button class="btn" style="margin-top:14px" data-do="keep">코디 저장</button></div>` : '<div class="card"><p>상의와 하의가 하나씩 있어야 코디를 볼 수 있어요.</p></div>'}
   <div class="card"><h2>코디 추천</h2>${chips('weather', ['더움', '선선', '추움'], weather)}<label class="check"><input type="checkbox" data-change="withShop" ${withShop ? 'checked' : ''}>살까 말까 한 옷도 넣기</label><button class="btn point" data-do="recommend">추천 받기</button>
@@ -508,7 +601,8 @@ function drawFlat(x, k, it) {
 let auto = true, fitted = null, fitTried = '', fitBusy = false, fitNote = '', bodyInfo = null, finder = null, dotHold = null;
 const KIND = { top: 'top', bottom: 'bottom' };
 const fitItems = () => { const w = wear(); return order.filter(k => KIND[k] && w[k] && P[w[k].id]); };
-const fitKey = () => JSON.stringify([P.me?.length, P.me?.slice(-40), S.profile, order, fitItems().map(k => { const it = find(look[k]); return [k, it.id, P[it.id].length, P[it.id].slice(-40), measure(it), it.fit]; })]);
+const meKey = () => P.me ? P.me.length + P.me.slice(-40) : '', myBody = () => S.body?.key === meKey() ? S.body.pts : null; // 직접 고친 몸 기준점은 그 전신사진에만 쓴다
+const fitKey = () => JSON.stringify([myBody(), P.me?.length, P.me?.slice(-40), S.profile, order, fitItems().map(k => { const it = find(look[k]); return [k, it.id, P[it.id].length, P[it.id].slice(-40), measure(it), it.fit]; })]);
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 async function bodyOf() { // 전신사진마다 한 번만 찾는다
   const key = P.me.length + P.me.slice(-40);
@@ -539,12 +633,12 @@ async function autoFit() {
   if (!ks.length) { fitted = null; fitNote = '상의나 하의에 옷 사진을 넣으면 몸에 맞춰 입혀요.'; return note(); }
   fitBusy = true; fitTried = key; if (!finder) { fitNote = '몸 위치를 찾는 도구를 준비하고 있어요. 처음에는 조금 걸려요.'; note(); }
   try {
-    const i = await bodyOf(), b = i.pts && Fit.body(i.pts, i.mask, 720, 960, S.profile);
+    const i = await bodyOf(), own = myBody(), pts = i.pts?.map((p, k) => own?.[k] ? [...own[k], 1] : p), b = pts && Fit.body(pts, i.mask, 720, 960, S.profile);
     if (!b) { fitted = null; fitNote = '전신사진에서 몸을 찾지 못했어요. 정면으로 서서 팔을 살짝 벌린 사진이 필요해요.'; }
     else {
       const items = []; for (const k of ks) { const it = find(look[k]); items.push({ kind: k, im: await cutoutOf(it.id), m: measure(it), move: it.fit || {} }); }
       const r = Fit.wear(i.photo, b, items), c = canvas(720, 960); c.getContext('2d').putImageData(new ImageData(r.data, 720, 960), 0, 0);
-      fitted = { key, c, handles: r.handles };
+      fitted = { key, c, handles: { ...r.handles, body: Object.fromEntries(JOINTS.map(k => [k, [pts[k][0], pts[k][1]]])) } };
       fitNote = r.failed.length ? `${r.failed.map(k => (k === 'top' ? '상의' : '하의')).join(', ')} 모양을 읽지 못했어요. 펼쳐서 찍은 사진인지, 배경이 지워졌는지 확인해 주세요.` : '점을 끌면 그 부분만, 점이 없는 곳을 끌면 옷 전체가 움직여요.';
     }
   } catch (e) { console.warn(e); fitNote = '자동 맞춤을 준비하지 못했어요. 처음 한 번은 인터넷이 필요해요.'; fitted = null; if (!finder) auto = false; }
@@ -555,9 +649,9 @@ async function autoFit() {
 }
 const note = () => { const n = $('#fitnote'); if (n) n.textContent = fitNote; };
 function drawFitted(x, dots = true) {
-  x.drawImage(fitted.c, 0, 0);
-  const w = wear();
-  for (const k of order) if (w[k] && !fitItems().includes(k) && P[w[k].id]) drawFlat(x, k, w[k]);
+  const bare = dots && layer === 'body', w = wear(); // 기준점을 고칠 때는 옷을 벗긴 사진을 보여 준다
+  if (bare && bodyInfo?.photo) x.putImageData(new ImageData(bodyInfo.photo, 720, 960), 0, 0); else x.drawImage(fitted.c, 0, 0);
+  for (const k of order) if (!bare && w[k] && !fitItems().includes(k) && P[w[k].id]) drawFlat(x, k, w[k]);
   if (!dots) return;
   for (const p of Object.values(fitted.handles[layer] || {})) { x.beginPath(); x.arc(p[0], p[1], 10, 0, 7); x.fillStyle = '#ffffffd9'; x.fill(); x.lineWidth = 4; x.strokeStyle = '#b5482a'; x.stroke(); }
 }
@@ -565,14 +659,15 @@ function dotAt(e) { // 손가락에서 가장 가까운 점
   if (!auto || !fitted) return null;
   const r = $('#cv').getBoundingClientRect(), p = [(e.clientX - r.left) / r.width * 720, (e.clientY - r.top) / r.height * 960];
   const n = Object.entries(fitted.handles[layer] || {}).map(([k, q]) => [k, Math.hypot(q[0] - p[0], q[1] - p[1])]).sort((a, b) => a[1] - b[1])[0];
-  if (!n) return null; const name = n[1] < 44 ? n[0] : 'All';
+  if (!n) return null; if (layer === 'body') return n[1] < 60 ? { name: n[0], p, id: e.pointerId, body: [...fitted.handles.body[n[0]]] } : null; const name = n[1] < 44 ? n[0] : 'All';
   return { name, p, id: e.pointerId, from: find(look[layer]).fit?.[name] || [0, 0] };
 }
 let fitWait = 0;
 const fitSoon = () => { clearTimeout(fitWait); fitWait = setTimeout(autoFit, 90); }; // 손이 잠깐 멈추면 다시 입힌다
 function dotMove(e) {
   const r = $('#cv').getBoundingClientRect(), it = find(look[layer]), lim = v => Math.max(-300, Math.min(300, v));
-  it.fit = { ...it.fit, [dotHold.name]: [lim(dotHold.from[0] + (e.clientX - r.left) / r.width * 720 - dotHold.p[0]), lim(dotHold.from[1] + (e.clientY - r.top) / r.height * 960 - dotHold.p[1])] };
+  if (dotHold.body) { const v = [dotHold.body[0] + (e.clientX - r.left) / r.width * 720 - dotHold.p[0], dotHold.body[1] + (e.clientY - r.top) / r.height * 960 - dotHold.p[1]]; S.body = { key: meKey(), pts: { ...myBody(), [dotHold.name]: [Math.max(0, Math.min(719, v[0])), Math.max(0, Math.min(959, v[1]))] } }; }
+  else it.fit = { ...it.fit, [dotHold.name]: [lim(dotHold.from[0] + (e.clientX - r.left) / r.width * 720 - dotHold.p[0]), lim(dotHold.from[1] + (e.clientY - r.top) / r.height * 960 - dotHold.p[1])] };
   const g = fitted.handles[layer], at = [(e.clientX - r.left) / r.width * 720, (e.clientY - r.top) / r.height * 960], last = dotHold.last || dotHold.p; dotHold.last = at;
   for (const k of dotHold.name === 'All' ? Object.keys(g) : [dotHold.name]) if (g[k]) g[k] = [g[k][0] + at[0] - last[0], g[k][1] + at[1] - last[1]];
   const x = $('#cv').getContext('2d'); x.clearRect(0, 0, 720, 960); drawFitted(x); fitSoon(); // 점은 바로 따라간다
@@ -656,8 +751,12 @@ for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, e =
   document.querySelectorAll('[data-pos]').forEach(x => { x.value = Math.round((posOf(layer)?.[x.dataset.pos] ?? 1) * 100); });
 });
 
+addEventListener('pagehide', () => { if (E) E.last = null; edSave(); });
+// 손질 화면에서 두 손가락을 쓸 때 페이지가 밀리거나 커지지 않게 한다
+document.addEventListener('touchmove', e => { if (e.cancelable && e.target.closest?.('.edwrap')) e.preventDefault(); }, { passive: false });
+for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, e => { if (dlg.open && $('.edwrap')) e.preventDefault(); }, { passive: false });
 addEventListener('blur', () => { touch.clear(); hold = dotHold = null; });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { touch.clear(); hold = dotHold = null; } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (E) E.last = null; edSave(); touch.clear(); hold = dotHold = null; } });
 
 // ---------- 백업 ----------
 function download(blob, name) { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
@@ -673,7 +772,7 @@ async function importFile(file) {
   const s = cleanState(d.state), ids = new Set(['me', ...s.closet.map(i => i.id), ...s.shop.map(i => i.id)]), ph = {};
   for (const [k, v] of Object.entries(d.photos || {})) if (ids.has(k) && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) ph[k] = v;
   const old = { s: clone(S), p: { ...P } }, back = msg => toast(msg, () => replaceAll(old.s, old.p));
-  sheet(`<div class="sheet">${top_('백업 불러오기')}<p>백업에 옷장 ${s.closet.length}벌, 상품 ${s.shop.length}개, 코디 ${s.outfits.length}개가 있어요.</p><button class="btn" id="merge">지금 데이터에 합치기</button><p class="mute">없는 옷은 더하고, 같은 옷은 나중에 수정한 쪽을 남겨요. 따로 등록했어도 종류·이름·실측이 같으면 한 벌로 봐요. 내 치수는 빈칸만 채워요.</p><button class="btn line bad" id="over">백업 내용으로 바꾸기</button><p class="mute">이 기기의 데이터를 지우고 백업으로 바꿔요.</p></div>`);
+  sheet(`<div class="sheet">${top_('백업 불러오기')}<p>백업에 옷장 ${s.closet.length}벌, 상품 ${s.shop.length}개, 코디 ${s.outfits.length}개가 있어요.</p><button class="btn" id="merge">지금 데이터에 합치기</button><p class="mute">없는 옷은 더하고, 같은 옷은 나중에 수정한 쪽을 남겨요. 따로 등록했어도 종류·이름·실측이 같으면 한 벌로 봐요. 실측을 적지 않은 옷은 따로 남겨요. 내 치수는 빈칸만 채워요.</p><button class="btn line bad" id="over">백업 내용으로 바꾸기</button><p class="mute">이 기기의 데이터를 지우고 백업으로 바꿔요.</p></div>`);
   $('#over').onclick = () => replaceAll(s, ph).then(() => back('백업 내용으로 바꿨어요'));
   $('#merge').onclick = () => {
     const m = mergeState(clone(S), s), mp = { ...P };
@@ -681,6 +780,24 @@ async function importFile(file) {
     if (!mp.me && ph.me) mp.me = ph.me;
     replaceAll(m.state, mp).then(() => back(`추가 ${m.added}, 갱신 ${m.updated}, 중복 건너뜀 ${m.skipped}`));
   };
+}
+
+// ---------- 업데이트 ----------
+let swReg = null;
+const updateBar = on => { $('#update').hidden = !on; };
+// 오프라인용 파일을 맡은 서비스 워커의 버전을 물어, 지금 화면과 다르면 새로고침을 권한다. 1.4.0 이하는 대답하지 않는다
+async function checkVersion() {
+  const w = navigator.serviceWorker?.controller; if (!w) return; const c = new MessageChannel();
+  const v = await new Promise(ok => { const t = setTimeout(() => ok(''), 2000); c.port1.onmessage = e => { clearTimeout(t); ok(String(e.data)); }; w.postMessage('version', [c.port2]); });
+  if (v) updateBar(v !== APP_VERSION);
+}
+const newest = async () => ((await (await fetch('sw.js?t=' + Date.now(), { cache: 'no-store' })).text()).match(/VERSION = '([\d.]+)'/) || [])[1];
+async function reloadApp() { if (E) E.last = null; await edSave(); await save(); location.reload(); } // 저장을 마친 뒤에만 새로고침
+async function refreshApp() { // 앱 파일만 지우고 새로 받는다. 옷과 사진, 22MB 도구는 그대로 둔다
+  try { if (!await newest()) throw 0; } catch { return toast('인터넷에 연결한 뒤 다시 눌러 주세요'); }
+  await Promise.all([location.pathname, 'index.html', ...[...document.scripts].map(s => s.src)].map(u => fetch(u, { cache: 'reload' })));
+  if ('caches' in self) for (const k of await caches.keys()) if (/^fitmatch-\d/.test(k)) await caches.delete(k);
+  await swReg?.unregister(); await reloadApp();
 }
 
 // ---------- 동작 ----------
@@ -691,8 +808,8 @@ const act = {
   'me-photo': () => pickFile('image/*', async f => { try { await setPhoto('me', await shrink(f, 1200)); render(); toast('사진을 저장했어요'); } catch { toast('이 사진 형식은 열 수 없어요. JPG나 PNG로 넣어 주세요.'); } }),
   'me-del': () => { const old = P.me; setPhoto('me', ''); render(); toast('사진을 삭제했어요', () => { setPhoto('me', old); render(); }); },
   add: () => openForm(false), edit: v => openForm(false, v), 'shop-add': () => openForm(true), 'shop-edit': v => openForm(true, v),
-  'item-photo': () => { readForm(); pickFile('image/*', async f => { try { draft.raw = await shrink(f, 900); draft.cut = true; draft.how = 'auto'; await applyPhoto(true); } catch { toast('이 사진 형식은 열 수 없어요. JPG나 PNG로 넣어 주세요.'); } }); },
-  'item-photo-del': () => { readForm(); draft.photo = draft.raw = ''; drawForm(); },
+  'item-photo': () => { readForm(); pickFile('image/*', async f => { try { draft.raw = await shrink(f, 2400); draft.cut = true; draft.how = 'auto'; await applyPhoto(true); } catch { toast('이 사진 형식은 열 수 없어요. JPG나 PNG로 넣어 주세요.'); } }); },
+  'item-photo-del': () => { readForm(); draft.job = (draft.job || 0) + 1; draft.photo = draft.raw = draft.work = ''; if (draft.isNew) return drawForm(); const id = draft.item.id, old = P[id]; keepPhoto().then(() => toast('사진을 뺐어요', () => { setPhoto(id, old); if (draft?.item.id === id && $('#itemf')) { draft.photo = old; drawForm(); } render(); })); },
   row: () => { readForm(); draft.item.sizes.push({ name: '', m: {} }); drawForm(); },
   parse: () => { readForm(); draft.map = {}; parseDraft(); },
   convert: () => {
@@ -709,12 +826,20 @@ const act = {
   },
   'inch-no': () => { readForm(); draft.sure = waists().join(); askInch(); },
   'auto-cut': () => { readForm(); draft.raw ||= draft.photo; draft.cut = true; draft.how = 'auto'; applyPhoto(); },
-  'photo-edit': () => { readForm(); openEditor(); },
-  tool: v => { E.tool = v; E.crop = null; drawEditorBar(); paintEditor(); },
-  'ed-undo': () => { if (E.busy) return; const u = E.undo.pop(); if (u) { E.base = u.base; E.cur = u.cur; E.crop = null; drawEditorBar(); paintEditor(); } },
+  'photo-edit': () => { if (draft.running) return toast('사진을 정리하고 있어요. 잠시만요'); readForm(); openEditor(); },
+  tool: v => { E.tool = v; E.crop = null; if (v === 'neck') neckOf(); drawEditorBar(); paintEditor(); },
+  'ed-undo': () => { if (!E || E.busy) return; const u = E.undo.pop(); if (u) { edSoon(); if (E.base !== u.base) E.neck = null; E.base = u.base; E.cur = u.cur; E.turned = u.turned; E.crop = null; setView(1, 0, 0); drawEditorBar(); paintEditor(); } },
+  'neck-auto': async () => { if ($('#itemf')) { const d = draft; readForm(); await openEditor('neck'); if (E?.draft !== d) return; } neckAuto(); },
+  'neck-edit': () => { if (draft.running) return toast('사진을 정리하고 있어요. 잠시만요'); readForm(); openEditor('neck'); }, 'neck-cut': () => neckEdit(false), 'neck-back': () => neckEdit(true),
   'ed-crop': cropEditor,
-  'ed-cancel': () => drawForm(),
-  'ed-done': async () => { if (E.busy) return; draft.raw = E.base.toDataURL('image/png'); draft.work = E.cur.toDataURL('image/png'); draft.photo = await trim(draft.work); draft.how = 'auto'; if (E.color) { draft.item.color = E.color; draft.item.colorName = colorName(E.color); } drawForm(); },
+  'ed-turn': v => turnEditor(+v),
+  'ed-zoom': v => { const w = $('.edwrap'); +v ? zoomAt(E.view.k * v, w.clientWidth / 2, w.clientHeight / 2) : setView(1, 0, 0); },
+  'ed-cancel': () => {
+    if (E.busy) return; clearTimeout(edTimer); const e = E, d = e.draft, b = e.before; e.off = true; E = null;
+    Object.assign(d, { raw: b.raw, work: b.work, photo: b.photo }); Object.assign(d.item, { color: b.color, colorName: b.colorName }); if (b.fit) d.item.fit = b.fit; drawForm();
+    return edJob = edJob.then(async () => { const it = (d.shop ? S.shop : S.closet).find(i => i.id === d.item.id); if (!it || !e.rev) return true; if (b.fit) it.fit = b.fit; it.color = b.color; it.colorName = b.colorName; const ok = await setPhoto(it.id, b.photo); render(); return ok; });
+  },
+  'ed-done': async () => { if (E.busy) return; const e = E, d = e.draft; e.busy = true; await edSave(); if (E !== e) return; E = null; if (draft !== d || !dlg.open) return; drawForm(); if (d.isNew) await keepPhoto(e.turned, d); },
   del: () => removeItem(draft.shop, draft.item.id),
   size: v => { sizePick = v; render(); },
   wear: v => { const it = find(v); initLook(); look[SLOTS.find(s => s[1] === it.category)[0]] = v; tab = 'fit'; showLook(); },
@@ -727,7 +852,7 @@ const act = {
   layer: v => { layer = v; render(); },
   tuck: () => { const a = order.indexOf('top'), b = order.indexOf('bottom'); [order[a], order[b]] = [order[b], order[a]]; render(); scan(); },
   front: () => shift(1), back: () => shift(-1),
-  'fit-reset': () => { const it = find(look[layer]); if (!it?.fit) return toast('고친 점이 없어요'); delete it.fit; save(); render(); },
+  'fit-reset': () => { if (layer === 'body') { if (!myBody()) return toast('고친 점이 없어요'); S.body = null; save(); return render(); } const it = find(look[layer]); if (!it?.fit) return toast('고친 점이 없어요'); delete it.fit; save(); render(); },
   'pos-reset': () => { const it = find(look[layer]); delete it.pos; save(); render(); },
   weather: v => { weather = v; recs = null; render(); },
   recommend: () => { recs = recommend(withShop ? [...S.closet, ...S.shop] : S.closet, S.profile.tone, weather); render(); },
@@ -739,7 +864,9 @@ const act = {
   'use-saved': v => { const o = S.outfits.find(x => x.id === v); if (SLOTS.some(([k]) => o.ids[k] && !find(o.ids[k]))) return toast('옷장에서 삭제된 옷이 있어 입힐 수 없어요'); look = { ...o.ids }; order = [...o.order]; showLook(); },
   'del-saved': v => { const n = S.outfits.findIndex(x => x.id === v), [o] = S.outfits.splice(n, 1); save(); render(); toast('코디를 삭제했어요', () => { S.outfits.splice(n, 0, o); save(); render(); }); },
   export: () => { const on = auto && mode === 'photo' && !!fitted && fitItems().length > 0, c = canvas(720, 960); if (on) drawFitted(c.getContext('2d'), false); (on ? c : $('#cv')).toBlob(b => download(b, `fitmatch-${today()}.png`)); },
-  settings: () => sheet(`<div class="sheet">${top_('백업·설정')}<p class="mute">데이터는 이 브라우저에만 있어요. 브라우저 데이터를 지우면 함께 사라지니 가끔 백업해 두세요. 백업 파일에는 사진과 신체 치수가 들어 있어요.</p><button class="btn" data-do="backup">백업 파일 저장</button><button class="btn line" data-do="restore">백업 불러오기</button><button class="btn line" data-do="clear-sample">예시 옷 지우기</button><button class="btn line bad" data-do="wipe">모든 데이터 지우기</button><p class="mute">버전 ${APP_VERSION}</p></div>`),
+  settings: () => sheet(`<div class="sheet">${top_('백업·설정')}<p class="mute">데이터는 이 브라우저에만 있어요. 브라우저 데이터를 지우면 함께 사라지니 가끔 백업해 두세요. 백업 파일에는 사진과 신체 치수가 들어 있어요.</p><button class="btn" data-do="backup">백업 파일 저장</button><button class="btn line" data-do="restore">백업 불러오기</button><button class="btn line" data-do="clear-sample">예시 옷 지우기</button><button class="btn line bad" data-do="wipe">모든 데이터 지우기</button><div class="row between"><span class="mute">버전 ${APP_VERSION}</span><span><button class="link" data-do="update-check">새 버전 확인</button><button class="link" data-do="update-force">앱 파일 다시 받기</button></span></div><p class="mute">화면이 예전 그대로면 ‘앱 파일 다시 받기’를 누르세요. 옷과 사진은 지워지지 않아요.</p></div>`),
+  'update-now': reloadApp, 'update-force': refreshApp,
+  'update-check': async () => { let v; try { v = await newest(); } catch { return toast('인터넷에 연결한 뒤 다시 눌러 주세요'); } if (!v || v === APP_VERSION) return toast(`지금이 최신 버전이에요 (${APP_VERSION})`); swReg?.update().catch(() => {}); updateBar(true); toast(`새 버전 ${v}이 있어요`, refreshApp, '받기'); },
   backup: () => { download(new Blob([JSON.stringify({ app: 'fitmatch', version: 1, state: S, photos: P })], { type: 'application/json' }), `fitmatch-backup-${today()}.json`); dlg.close(); toast('백업 파일을 만들었어요'); },
   restore: () => pickFile('.json,application/json', importFile),
   'clear-sample': () => { const old = clone(S); S.closet = S.closet.filter(i => !i.sample); S.shop = S.shop.filter(i => !i.sample); recs = null; save(); dlg.close(); render(); toast('예시 옷을 지웠어요', () => { S = old; save(); render(); }); },
@@ -768,10 +895,14 @@ document.addEventListener('change', e => {
   if (t.name === 'category' && draft) { readForm(); delete draft.item.fit; drawForm(); }
   if (t.name === 'color' && draft) { readForm(); draft.item.colorName = colorName(t.value); drawForm(); }
   if (t.dataset.map) { readForm(); const u = draft.unknown[t.dataset.map]; if (t.value) draft.map[u] = t.value; else delete draft.map[u]; parseDraft(); }
+  if (t.id === 'tilt') turnEditor(+t.value);
   if (t.id === 'cut') { readForm(); draft.cut = t.checked; applyPhoto(); }
   if (t.id === 'tol') { readForm(); draft.tol = +t.value; applyPhoto(); }
 });
-document.addEventListener('input', e => { const z = e.target.dataset.fit; if (z) { const it = find(look[layer]), v = [...(it.fit?.[z[0]] || [0, 0])]; v[z[1]] = +e.target.value; it.fit = { ...it.fit, [z[0]]: v }; fitSoon(); }
+document.addEventListener('input', e => {
+  if (e.target.id === 'tilt') { const c = turned(E.cur, +e.target.value), x = $('#ed').getContext('2d'), w = E.cur.width, h = E.cur.height, k = Math.min(w / c.width, h / c.height); $('#tiltv').textContent = e.target.value + '°'; x.clearRect(0, 0, w, h); x.drawImage(c, (w - c.width * k) / 2, (h - c.height * k) / 2, c.width * k, c.height * k); }
+  const z = e.target.dataset.fit; if (z) { const it = find(look[layer]), v = [...(it.fit?.[z[0]] || [0, 0])]; v[z[1]] = +e.target.value; it.fit = { ...it.fit, [z[0]]: v }; fitSoon(); }
+  if (['neckw', 'neckh'].includes(e.target.id) && E?.neck) { E.neck[e.target.id === 'neckw' ? 'rx' : 'ry'] = e.target.value / 100 * E.neck.bw; paintEditor(); }
   if (e.target.id === 'brush') E.size = +e.target.value; const k = e.target.dataset.pos; if (k) { const p = posOf(layer), v = e.target.value / 100; if (k === 'w') p.x += (p.w - v) / 2; p[k] = v; drawStage(); } });
 
 (async () => {
@@ -785,9 +916,9 @@ document.addEventListener('input', e => { const z = e.target.dataset.fit; if (z)
     navigator.storage?.persist?.();
   } catch (e) { console.warn(e); toast('이 브라우저에서는 저장이 되지 않아요'); }
   render();
+  if (document.documentElement.dataset.v !== APP_VERSION) updateBar(true); // 화면과 코드의 버전이 다르면 옛 파일이 섞인 것이다
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
-    const had = !!navigator.serviceWorker.controller;
-    reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'activated' && had) toast('새 버전이 준비됐어요', () => location.reload(), '새로고침'); }); });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    swReg = reg; navigator.serviceWorker.addEventListener('controllerchange', checkVersion); checkVersion();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { reg.update().catch(() => {}); checkVersion(); } });
   }).catch(console.warn);
 })();

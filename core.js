@@ -367,7 +367,7 @@ function inchDoubt(w, body) {
 }
 
 // ---------- 백업 합치기 ----------
-// 같은 ID: 나중에 수정한 쪽. 다른 ID라도 종류·이름·실측이 같으면 같은 옷으로 보고 건너뛴다.
+// 같은 ID: 나중에 수정한 쪽. 다른 ID라도 실측이 있고 종류·이름·실측이 같으면 같은 옷으로 보고 건너뛴다.
 function mergeState(cur, inc) {
   const out = { ...cur, profile: { ...cur.profile }, closet: [...cur.closet], shop: [...cur.shop], outfits: [...cur.outfits] };
   const same = new Map(), take = [], n = { added: 0, updated: 0, skipped: 0 };
@@ -382,7 +382,7 @@ function mergeState(cur, inc) {
       else { out.closet = out.closet.filter(x => x !== old); out.shop = out.shop.filter(x => x !== old); out[k].push(next); }
       n.updated++; take.push(i.id); continue;
     }
-    const twin = out[k].find(x => key(x) === key(i));
+    const sized = (i.sizes || [{ m: i.m }]).some(s => Object.values(s.m).some(Boolean)), twin = sized && out[k].find(x => key(x) === key(i)); // 실측이 없으면 이름만으로 같은 옷이라 하지 않는다
     if (twin) { same.set(i.id, twin.id); n.skipped++; continue; }
     out[k].push(i); n.added++; take.push(i.id);
   }
