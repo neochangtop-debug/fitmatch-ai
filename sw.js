@@ -1,5 +1,5 @@
 // 앱 파일만 오프라인용으로 저장한다. 온라인이면 새 파일을 먼저 쓴다.
-const VERSION = '1.2.0'; // app.js의 APP_VERSION과 같게
+const VERSION = '1.2.1'; // app.js의 APP_VERSION과 같게
 const CACHE = 'fitmatch-' + VERSION;
 const FILES = ['./', 'index.html', 'core.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

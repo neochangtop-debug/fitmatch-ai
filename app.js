@@ -1,5 +1,5 @@
 // FitMatch 화면. 계산은 core.js에 있다.
-const APP_VERSION = '1.2.0'; // 배포할 때 sw.js의 VERSION도 같이 올린다
+const APP_VERSION = '1.2.1'; // 배포할 때 sw.js의 VERSION도 같이 올린다
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -408,11 +408,21 @@ const imgs = new Map();
 function img(id) {
   if (!P[id]) return null;
   let i = imgs.get(id);
-  if (!i) { i = new Image(); i.onload = () => { if (tab === 'fit') drawStage(); }; i.src = P[id]; imgs.set(id, i); }
+  if (!i) { i = new Image(); i.onload = () => { if (tab === 'fit') mode === 'photo' ? render() : drawStage(); }; i.src = P[id]; imgs.set(id, i); }
   return i.complete && i.naturalWidth ? i : null;
 }
 const DEFPOS = { outer: { x: 0.24, y: 0.17, w: 0.52, h: 0.42 }, top: { x: 0.27, y: 0.18, w: 0.46, h: 0.36 }, bottom: { x: 0.33, y: 0.46, w: 0.34, h: 0.46 }, shoes: { x: 0.38, y: 0.9, w: 0.24, h: 0.06 } };
-function posOf(k) { const it = find(look?.[k]); return it ? it.pos || (it.pos = { ...DEFPOS[k] }) : null; }
+function posOf(k) {
+  const it = find(look?.[k]);
+  if (!it || it.pos) return it ? it.pos : null;
+  const d = { ...DEFPOS[k], o: 1 }, im = img(it.id);
+  if (im) { // 사진 원래 비율을 지킨다. 화면은 720×960이라 0.75를 곱한다
+    const ratio = im.height / im.width * 0.75, c = d.x + d.w / 2;
+    if (k === 'bottom') { d.w = d.h / ratio; d.x = c - d.w / 2; } else d.h = d.w * ratio;
+  }
+  if (im || !P[it.id]) it.pos = d; // 사진을 읽기 전에는 임시 위치만 쓴다
+  return d;
+}
 const tucked = () => order.indexOf('top') < order.indexOf('bottom');
 function shift(d) { // 화면에 있는 옷끼리만 순서를 바꾼다
   const on = order.filter(k => find(look[k])), n = on.indexOf(layer), other = on[n + d];
