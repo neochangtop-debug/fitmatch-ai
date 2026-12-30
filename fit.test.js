@@ -17,6 +17,21 @@ test('실측이 큰 옷은 더 넓고 길게 나온다', () => {
   const go = m => { const r = Fit.wear(photo, normal, [{ kind: 'top', im: tee, m, move: {} }]); return [span(r.data, 350, [200, 30, 30]), r.handles.top.Hl[1]]; };
   const a = go({ shoulder: 46, chest: 50, length: 62 }), b = go({ shoulder: 46, chest: 62, length: 74 }); assert.ok(b[0] > a[0] + 8 && b[1] > a[1] + 15, JSON.stringify([a, b]));
 });
+test('상의는 실측이 몸보다 작으면 좁게, 클수록 넓게 그린다', () => {
+  const go = (chest, give) => span(Fit.wear(photo, normal, [{ kind: 'top', im: tee, m: { chest }, move: {}, give }]).data, 380, [200, 30, 30]), v = [42, 48, 56, 66, 76].map(c => go(c)); for (let i = 1; i < v.length; i++) assert.ok(v[i] > v[i - 1] + 3, String(v));
+  assert.ok(Math.abs(go(46, { chest: 4 }) - v[1]) <= 2, '늘어나는 옷은 몸을 덮는다'); assert.ok(v[1] >= 120, '딱 맞는 옷은 몸을 덮는다 ' + v);
+});
+test('기장과 소매는 실측 길이를 따른다', () => {
+  const im = jacket(false), go = m => { const h = Fit.wear(photo, body, [{ kind: 'outer', im, m, move: {} }]).handles.outer; return [h.Hl[1], h.Cl[1]]; }, a = go({ length: 60, sleeve: 50 }), b = go({ length: 80, sleeve: 50 }), c = go({ length: 60, sleeve: 62 });
+  assert.ok(Math.abs(b[0] - a[0] - 20 * body.cm) < 6, a + ' ' + b); assert.ok(c[1] > a[1] + 6 * body.cm && Math.abs(c[0] - a[0]) < 1, a + ' ' + c);
+});
+test('내 팔길이와 같은 소매는 손목에서 끝난다', () => {
+  const b2 = Fit.body(pts, mask, W, H, { ...prof, arm: 61 }), end = sleeve => Fit.wear(photo, b2, [{ kind: 'outer', im: jacket(false), m: { shoulder: 46, sleeve }, move: {} }]).handles.outer.Cl[1], a = end(61); assert.ok(Math.abs(a - 440) < 14, String(a)); assert.ok(end(55) < a - 15 && end(67) > a + 15);
+});
+test('하의는 허리와 허벅지 실측을 따로 따른다', () => {
+  const b2 = Fit.body(pts, slim, W, H, { ...prof, waist: 80, thigh: 56 }), base = { waist: 40, hip: 50, thigh: 30 }, go = (m, give) => { const r = Fit.wear(photo, b2, [{ kind: 'bottom', im: jeans, m: { ...base, ...m }, move: {}, give }]); return [r.handles.bottom.Wr[0] - r.handles.bottom.Wl[0], span(r.data, 620, [40, 60, 160])]; };
+  const a = go({}), w = go({ waist: 46 }), s = go({ waist: 36 }), e = go({ waist: 36 }, { waist: 20 }), t = go({ thigh: 38 }), n = go({ thigh: 25 }); assert.ok(w[0] > a[0] + 5 && s[0] < a[0] - 5 && Math.abs(e[0] - a[0]) < 1, [a, w, s, e].join(' ')); assert.ok(t[1] > a[1] + 5 && n[1] <= a[1], [a, t, n].join(' '));
+});
 test('밑단 점을 옮기면 그만큼 따라온다', () => { const go = move => Fit.wear(photo, body, [{ kind: 'top', im: tee, m: {}, move }]).handles.top.Hl; const a = go({}), b = go({ Hl: [-20, 30] }); assert.ok(Math.abs(b[0] - a[0] + 20) < 1 && Math.abs(b[1] - a[1] - 30) < 1); });
 // 앞이 열린 재킷: 몸판 100~300, 가운데 185~215가 y 90부터 트여 있고 긴소매가 떨어져 있다
 const jacket = (open, tall = 440) => picture(400, tall, (x, y) => ((x > 100 && x < 300 && y > 10 && y < tall - 10) || (y > 20 && y < 90 && x > 20 && x < 380) || (y > 20 && y < 340 && ((x > 20 && x < 75) || (x > 325 && x < 380)))) && !(open && y > 90 && x > 185 && x < 215), [30, 90, 40]);

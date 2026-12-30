@@ -261,19 +261,23 @@ const Fit = (() => {
 
   // 전체 이동(All)과 배율(Z: 너비·길이 %, V: 소매·바지통 %)
   const whole = m => { const z = m.Z || [0, 0], c = v => clamp(1 + (v || 0) / 100, 0.6, 1.6); return { zx: c(z[0]), zy: c(z[1]), zw: c(m.V?.[0]), all: m.All || [0, 0] }; };
+  // 몸에 맞춘 폭에 더하거나 뺄 px. 둘레 차이의 절반이 앞에서 보이는 차이이고, 천이 둥글게 감겨 그 일부만 폭으로 보인다
+  // give: 늘어나는 천이라 작아도 몸을 덮는 둘레(cm)
+  const gapPx = (b, flat, girth, give, body, lo, hi) => { let d = flat * 2 - girth; if (d < 0) d = Math.min(0, d + (give || 0)); return clamp(d / 2 * b.cm * 0.75, body * lo, body * hi); };
   // m: 이 옷의 실측(cm, 단면), move: 손으로 옮긴 점 {이름: [dx, dy]}
-  function warpTop(im, g, b, m = {}, move = {}, under = null) { // under: 아우터 안에 입은 상의의 한쪽 폭 (높이, 쪽) => px
+  function warpTop(im, g, b, m = {}, move = {}, under = null, give = {}) { // under: 아우터 안에 입은 상의의 한쪽 폭 (높이, 쪽) => px
     const { W, H, cm, profile: p } = b, { zx, zy, zw, all } = whole(move), out = new Uint8ClampedArray(W * H * 4), add = (q, n) => move[n] ? [q[0] + move[n][0], q[1] + move[n][1]] : q;
     const Sb = [b.shoulder(-1), b.shoulder(1)], sy = (Sb[0][1] + Sb[1][1]) / 2, gw = g.r.A[0] - g.l.A[0], ay = (g.l.A[1] + g.r.A[1]) / 2, ny = (g.l.N[1] + g.r.N[1]) / 2;
     const chestY = lerp(b.sm[1], b.hm[1], 0.3), coat = g.kind === 'outer', front = b.half(chestY, -1) + b.half(chestY, 1);
-    const ease = cm && m.chest && p.chest ? clamp((m.chest - p.chest / 2) * cm * 0.75, 0, front * 0.45) : front * (coat ? 0.2 : 0.08), chest = Math.max(front * 1.03 + ease, under ? (under(chestY, -1) + under(chestY, 1)) * 1.05 : 0) * zx, k = chest / gw;
-    const k1 = k / zx, tall = (b.crotch + b.torso * 0.03 - b.sm[1] + b.sw * 0.2) / (g.hem - ny), ky = zy * (cm && m.length ? clamp(m.length * cm / (g.hem - ny), k1 * 0.7, k1 * 1.4) : coat ? clamp(k1, tall * 0.7, tall * 2) : clamp(k1, tall * 0.9, tall)); // 아우터는 짧은 재킷부터 긴 코트까지 사진의 비율을 따른다
-    const drop = cm && m.shoulder && p.shoulder ? clamp((m.shoulder - p.shoulder) / 2 * cm, -b.sw * 0.06, b.sw * 0.25) : 0;
+    const sized = !!(cm && m.chest && p.chest), ease = sized ? gapPx(b, m.chest, p.chest, give.chest, front, -0.25, 0.9) : front * (coat ? 0.2 : 0.08), tight = Math.min(1, 1 + ease / (front * 1.03)), cover = tight < 1 ? null : under; // tight: 몸보다 작은 옷은 그만큼 좁게 두어 덜 덮인 몸이 보이게 한다
+    const chest = Math.max(front * 1.03 + ease, cover ? (cover(chestY, -1) + cover(chestY, 1)) * 1.05 : 0) * zx, k = chest / gw;
+    const k1 = k / zx, tall = (b.crotch + b.torso * 0.03 - b.sm[1] + b.sw * 0.2) / (g.hem - ny), ky = zy * (cm && m.length ? clamp(m.length * cm / (g.hem - ny), tall * 0.45, tall * 2.2) : coat ? clamp(k1, tall * 0.7, tall * 2) : clamp(k1, tall * 0.9, tall)); // 아우터는 짧은 재킷부터 긴 코트까지 사진의 비율을 따른다
+    const drop = cm && m.shoulder && p.shoulder ? clamp((m.shoulder - p.shoulder) / 2 * cm, -b.sw * 0.14, b.sw * 0.3) : 0;
     const src = [], dst = [], pin = (s, d) => { src.push(s); dst.push([d[0] + all[0], d[1] + all[1]]); }, handles = {}, Ay = sy + (ay - (g.l.S[1] + g.r.S[1]) / 2) * ky, sides = [g.l, g.r];
     const S = sides.map((q, i) => { // 어깨 끝
       let d = Sb[i]; const a = i ? b.r : b.l;
       if (!q.sleeve) { const n = b.center(d[1]) + q.s * Math.min(Math.abs(q.S[0] - g.cx) * k, Math.abs(d[0] - b.center(d[1]))); d = [n, d[1] - Math.abs(d[0] - n) * 0.32]; }
-      else d = [d[0] + q.s * (2 + drop * 0.2 + (coat ? b.sw * 0.035 : 0)), d[1] - (coat ? 4 : 2)]; // 처진 어깨는 소매 길이에 더한다
+      else d = [d[0] + q.s * (2 + drop * (drop < 0 ? 1 : 0.2) + (coat ? b.sw * 0.035 : 0)), d[1] - (coat ? 4 : 2)]; // 처진 어깨는 소매 길이에 더한다
       return add(d, i ? 'Sr' : 'Sl');
     });
     const line = x => { let y = Math.round(b.sm[1]), e = b.sm[1] - (b.sm[1] - b.mouth[1]) * 0.55; while (y > e && b.on(x, y)) y--; return y - 2; }, neckY = lerp(b.sm[1], b.mouth[1], 0.4);
@@ -287,7 +291,7 @@ const Fit = (() => {
       const e_ = i ? 'r' : 'l', h = move['H' + e_] || [0, 0], c = move['A' + e_] || [0, 0], v = move['W' + e_] || [0, 0];
       for (const t of [0, 0.25, 0.5, 0.75, 1]) { // 겨드랑이, 허리, 밑단 점이 사이를 나눠 끈다
         const f = [Math.max(0, 1 - 2 * t), 1 - Math.abs(2 * t - 1)], o = [0, 1].map(z => h[z] * t + c[z] * f[0] + v[z] * f[1]);
-        const y = lerp(q.A[1], g.hem, t), Y = Ay + (y - q.A[1]) * ky, e = t ? q.E[Math.round(Math.min(y, g.hem - g.h * 0.03))] : q.A[0], own = Math.abs((Number.isFinite(e) ? e : q.A[0]) - g.cx) * k, half = Math.max(own, Y < b.crotch ? b.half(Y, q.s) * (coat ? 1.1 : 1.05) * Math.min(1.3, zx) : 0, under ? under(Y, q.s) * 1.05 : 0);
+        const y = lerp(q.A[1], g.hem, t), Y = Ay + (y - q.A[1]) * ky, e = t ? q.E[Math.round(Math.min(y, g.hem - g.h * 0.03))] : q.A[0], own = Math.abs((Number.isFinite(e) ? e : q.A[0]) - g.cx) * k, half = Math.max(own, Y < b.crotch ? b.half(Y, q.s) * (coat && !sized ? 1.1 : 1.05) * Math.min(1.3, zx) * tight : 0, cover ? cover(Y, q.s) * 1.05 : 0);
         const d = [b.center(Y) + q.s * half + o[0], Y + o[1]]; pin([g.cx + q.s * own / k, y], d); const n = { 0: 'A', 0.5: 'W', 1: 'H' }[t]; if (n) handles[n + e_] = [d[0] + all[0], d[1] + all[1]];
       }
     });
@@ -300,7 +304,8 @@ const Fit = (() => {
     sides.forEach((q, i) => {
       if (!q.sleeve) return;
       const a = i ? b.r : b.l, P0 = T(...q.M), B0 = [P0[0] - all[0], P0[1] - all[1]], arm = dist(B0, a.elbow) + dist(a.elbow, a.wrist), c = move[i ? 'Cr' : 'Cl'] || [0, 0], eb = move[i ? 'Er' : 'El'] || [0, 0];
-      const len = zy * clamp(cm && m.sleeve ? clamp(m.sleeve * cm + drop - dist(S[i], B0) * 0.3, q.len * k1 * 0.75, Math.max(q.len * k1 * 1.3, q.long ? arm : 0)) : q.long ? Math.max(q.len * ky / zy, arm) : q.len * ky / zy, b.sw * 0.12, arm * 1.06), f = len / arm;
+      const wrist = p.arm && m.sleeve ? arm * (m.sleeve + (m.shoulder && p.shoulder ? (m.shoulder - p.shoulder) / 2 : 0)) / p.arm : 0; // 내 팔길이를 알면 사진 속 손목을 기준으로 길고 짧음을 정한다
+      const len = zy * clamp(cm && m.sleeve ? clamp(wrist || m.sleeve * cm + Math.max(0, drop) - dist(S[i], B0) * 0.3, arm * 0.12, q.long ? arm * 1.22 : arm) : q.long ? Math.max(q.len * ky / zy, arm) : q.len * ky / zy, b.sw * 0.12, arm * (cm && m.sleeve ? 1.22 : 1.06)), f = len / arm;
       const ch = f < 0.6 ? 1 : 0.5, path = [P0, [a.elbow[0] + c[0] * ch + eb[0] + all[0], a.elbow[1] + c[1] * ch + eb[1] + all[1]], [a.wrist[0] + c[0] + all[0], a.wrist[1] + c[1] + all[1]]]; if (f >= 0.6) handles[i ? 'Er' : 'El'] = path[1];
       const ud = dist(P0, path[1]) || 1, out0 = Math.max(b.sw * 0.12, Math.abs((S[i][0] - B0[0]) * (path[1][1] - P0[1]) - (S[i][1] - B0[1]) * (path[1][0] - P0[0])) / ud + 1); // 어깨 끝보다 부풀지 않게
       const A = limbMap(q.M, q.C, path, len, t => { const g = q.halfAt(t), arm = lerp(b.sw * 0.17, b.sw * 0.1, clamp(t * f, 0, 1)), H = clamp(g * k1, arm * (coat ? 1.35 : q.bent ? 1.25 : 1.1), arm * (coat ? 1.7 : 1.38)) * zw; if (q.bent) return H / g; return lerp(Math.min(H, out0), H, smooth(t / (0.55 * Math.min(1, b.sw * 0.5 / len)))) / g; }, q.mid);
@@ -325,15 +330,15 @@ const Fit = (() => {
   }
   function over(a, b) { for (let i = 3; i < a.length; i += 4) if (b[i]) { const f = b[i] / 255, o = a[i] / 255, n = f + o * (1 - f); for (let z = 1; z < 4; z++) a[i - z] = (b[i - z] * f + a[i - z] * o * (1 - f)) / n; a[i] = n * 255; } }
 
-  function warpPants(im, g, b, m = {}, move = {}) {
+  function warpPants(im, g, b, m = {}, move = {}, under = null, give = {}) {
     const { W, H, cm, profile: p } = b, { zx, zy, zw, all } = whole(move), out = new Uint8ClampedArray(W * H * 4), c = g.all(g.cy) || [0, g.w - 1], gw = c[1] - c[0], cx = g.gap;
-    const hipY = lerp(b.hm[1], b.crotch, 0.4), hip = b.half(hipY, -1) + b.half(hipY, 1), ease = cm && m.hip && p.hip ? clamp((m.hip - p.hip / 2) * cm * 0.7, 0, hip * 0.35) : hip * 0.05, k1 = (hip * 1.04 + ease) / gw, k = k1 * zx;
+    const hipY = lerp(b.hm[1], b.crotch, 0.4), hip = b.half(hipY, -1) + b.half(hipY, 1), ease = cm && m.hip && p.hip ? gapPx(b, m.hip, p.hip, give.hip, hip, -0.25, 0.7) : hip * 0.05, tight = Math.min(1, 1 + ease / (hip * 1.04)), k1 = (hip * 1.04 + ease) / gw, k = k1 * zx;
     const rise = cm && m.rise ? m.rise * cm : clamp((g.cy - g.y0) * k1, b.torso * 0.3, b.torso * 0.75), gv = move.G || [0, 0], crotch = gv[1] + b.crotch + (cm && m.rise && p.rise ? clamp((m.rise - p.rise) * cm * 0.5, 0, b.torso * 0.15) : b.torso * 0.02), waistY = crotch - gv[1] - rise;
-    const src = [], dst = [], pin = (s, d) => { src.push(s); dst.push([d[0] + all[0], d[1] + all[1]]); }, handles = {}, w0 = g.all(g.y0 + 2) || c;
+    const src = [], dst = [], pin = (s, d) => { src.push(s); dst.push([d[0] + all[0], d[1] + all[1]]); }, handles = {}, w0 = g.all(g.y0 + 2) || c, waist = b.half(waistY, -1) + b.half(waistY, 1), wide = cm && m.waist && p.waist ? waist * 1.03 + gapPx(b, m.waist, p.waist, give.waist, waist, -0.25, 0.6) : 0; // wide: 허리 실측이 있을 때의 허리 폭
     for (const s of [-1, 1]) {
       const e_ = s < 0 ? 'l' : 'r', n = 'W' + e_, v = move[n] || [0, 0], u = move['U' + e_] || [0, 0];
       for (const t of [0, 0.5, 1]) {
-        const y = lerp(g.y0, g.cy, t), Y = lerp(waistY, crotch, t), e = (t ? g.all(y) || c : w0)[s < 0 ? 0 : 1], half = Math.max(Math.abs(e - cx) * k * (t ? 1 : 0.97), b.half(Y, s) * 1.03 * Math.min(1.3, zx)), uf = [0, 1, 0.5][t * 2], d = [b.center(Y) + s * half + v[0] * (1 - t) + u[0] * uf, Y + v[1] * (1 - t) + u[1] * uf];
+        const y = lerp(g.y0, g.cy, t), Y = lerp(waistY, crotch, t), e = (t ? g.all(y) || c : w0)[s < 0 ? 0 : 1], fit0 = b.half(Y, s) * 1.03 * Math.min(1.3, zx), half = !t && wide ? wide * zx * b.half(Y, s) / waist : Math.max(Math.abs(e - cx) * k * (t ? 1 : 0.97), fit0 * tight), uf = [0, 1, 0.5][t * 2], d = [b.center(Y) + s * half + v[0] * (1 - t) + u[0] * uf, Y + v[1] * (1 - t) + u[1] * uf];
         pin([e, y], d); if (t < 1) handles[(t ? 'U' : 'W') + e_] = [d[0] + all[0], d[1] + all[1]];
       }
     }
@@ -341,8 +346,10 @@ const Fit = (() => {
     const T = tps(src, dst); if (!T) return null;
     const band = g.h * 0.05, legs = g.legs.map((q, i) => {
       const a = i ? b.r : b.l, h = move[i ? 'Br' : 'Bl'] || [0, 0], kn = move[i ? 'Kr' : 'Kl'] || [0, 0], P0 = T(...q.M), full = dist([P0[0] - all[0], P0[1] - all[1]], a.knee) + dist(a.knee, a.ankle);
-      const want = cm && m.length && m.rise ? (m.length - m.rise) * cm : q.len > gw * 0.85 ? full * 1.02 : q.len * k1, len = clamp(want, full * 0.2, full * 1.05) * zy, ankle = [a.ankle[0] + h[0] + all[0], a.ankle[1] + h[1] + all[1]], knee = [a.knee[0] + h[0] * 0.4 + kn[0] + all[0], a.knee[1] + h[1] * 0.4 + kn[1] + all[1]]; if (len > dist(P0, knee) * 1.25) handles[i ? 'Kr' : 'Kl'] = knee;
-      const A = limbMap(q.M, q.B, [P0, knee, ankle], len + (h[1] || 0) * 0.5, (t, pt, e, y) => zw * Math.max(k, Math.min(k * 1.5, b.legHalf([pt[0] - all[0], pt[1] - all[1]], e) * 1.1 / Math.max(4, q.half(Math.min(y, g.h * 0.93))))), q.mid);
+      const want = cm && m.length && m.rise ? (p.length > p.rise && p.rise ? full + (m.length - m.rise - p.length + p.rise) * cm : (m.length - m.rise) * cm) : q.len > gw * 0.85 ? full * 1.02 : q.len * k1, len = clamp(want, full * 0.2, full * (cm && m.length && m.rise ? 1.12 : 1.05)) * zy, ankle = [a.ankle[0] + h[0] + all[0], a.ankle[1] + h[1] + all[1]], knee = [a.knee[0] + h[0] * 0.4 + kn[0] + all[0], a.knee[1] + h[1] * 0.4 + kn[1] + all[1]]; if (len > dist(P0, knee) * 1.25) handles[i ? 'Kr' : 'Kl'] = knee;
+      const up = [lerp(P0[0], knee[0], 0.25) - all[0], lerp(P0[1], knee[1], 0.25) - all[1]], ud = dist(P0, knee) || 1, th = b.legHalf(up, [(knee[0] - P0[0]) / ud, (knee[1] - P0[1]) / ud]), gap = cm && m.thigh && p.thigh ? gapPx(b, m.thigh, p.thigh, give.thigh, th * 2, -0.25, 0.8) / 2 : null; // 허벅지 실측이 있으면 바지통도 그 차이만큼
+      const kl = gap === null ? k : clamp((th * 1.05 + gap) / Math.max(4, q.half(lerp(g.cy, g.h, 0.12))), k1 * 0.6, k1 * 1.6) * zx, thin = gap === null ? tight : Math.min(1, 1 + gap / (th * 1.05));
+      const A = limbMap(q.M, q.B, [P0, knee, ankle], len + (h[1] || 0) * 0.5, (t, pt, e, y) => zw * Math.max(kl, Math.min(kl * 1.5, b.legHalf([pt[0] - all[0], pt[1] - all[1]], e) * 1.1 * thin / Math.max(4, q.half(Math.min(y, g.h * 0.93))))), q.mid);
       handles[i ? 'Br' : 'Bl'] = A(...q.B);
       return (x, y) => { const t = T(x, y), f = smooth((y - g.cy + band) / (band * 3)), u = A(x, y); return [lerp(t[0], u[0], f), lerp(t[1], u[1], f)]; };
     });
@@ -479,12 +486,12 @@ const Fit = (() => {
     const old = ready.get(im); if (old?.kind === kind) return old;
     const m = main(im), v = m && upright(m), shut = v && kind === 'outer' ? closeFront(v) : v, up = v && (kind === 'bottom' ? v : openTop(shut)), g = up && (kind === 'bottom' ? pantsPoints : topPoints)(up), open = g && shut !== v && openFront(up, g), neck = g && !open && kind === 'outer' && openNeck(up, g), r = { kind, im: up && refine(open || neck || up), g }; if (g) { g.kind = kind; g.open = !!(open || neck); } ready.set(im, r); return r;
   }
-  function wear(photo, b, items) { // items: 뒤에서 앞 순서 [{kind, im, m, move}]
+  function wear(photo, b, items) { // items: 뒤에서 앞 순서 [{kind, im, m, move, give}]
     const layers = [], handles = {}, failed = [], inner = h => (y, s) => { // 안에 입은 상의의 옆선. 밑단 아래로는 없다
       const e = s < 0 ? 'l' : 'r', q = ['A', 'W', 'H'].map(n => h[n + e]), i = y < q[1][1] ? 0 : 1; return y > q[2][1] + 4 ? 0 : Math.max(0, (lerp(q[i][0], q[i + 1][0], clamp((y - q[i][1]) / (q[i + 1][1] - q[i][1] || 1), 0, 1)) - b.center(y)) * s);
     };
     for (const raw of items) {
-      const { im, g } = prep(raw.im, raw.kind), it = { ...raw, im }, r = g && (it.kind === 'bottom' ? warpPants : warpTop)(it.im, g, b, it.m, it.move, it.kind === 'outer' && handles.top ? inner(handles.top) : null);
+      const { im, g } = prep(raw.im, raw.kind), it = { ...raw, im }, r = g && (it.kind === 'bottom' ? warpPants : warpTop)(it.im, g, b, it.m, it.move, it.kind === 'outer' && handles.top ? inner(handles.top) : null, it.give);
       if (!r) { failed.push(it.kind); continue; }
       if (r.neck) r.neck.depth = g.open ? 0.3 : neckDepth(it.im, g);
       layers.push(r);
