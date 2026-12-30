@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-v="1.5.1">
+<html lang="ko" data-v="1.5.2">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -63,7 +63,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--point);margin:0}
 ul{margin:8px 0 0;padding-left:18px;font-size:14px}
 .stage{position:relative;border-radius:12px;overflow:hidden;background:var(--soft)}
 canvas{display:block;width:100%;height:auto}
-.stage.photo-mode canvas{touch-action:none;cursor:grab}
+.stage.editing{outline:2px solid var(--point)}.stage.editing canvas{touch-action:none;cursor:grab}
 .edwrap{display:inline-block;max-width:100%;overflow:hidden;border:1px solid var(--line);font-size:0;touch-action:none}
 #ed{transform-origin:0 0;max-width:100%;max-height:52dvh;width:auto;height:auto;touch-action:none;cursor:crosshair;display:inline-block}
 .checker{background:repeating-conic-gradient(#e5e0d7 0 25%,#fff 0 50%) 0/20px 20px}
@@ -95,8 +95,8 @@ dialog form,.sheet{padding:16px 16px calc(20px + env(safe-area-inset-bottom));di
 <nav id="nav" aria-label="주요 메뉴"></nav>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" hidden></div>
-<script src="core.js?v=1.5.1"></script>
-<script src="fit.js?v=1.5.1"></script>
-<script src="app.js?v=1.5.1"></script>
+<script src="core.js?v=1.5.2"></script>
+<script src="fit.js?v=1.5.2"></script>
+<script src="app.js?v=1.5.2"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // 앱 파일만 오프라인용으로 저장한다. 온라인이면 새 파일을 먼저 쓴다.
-const VERSION = '1.5.1'; // app.js의 APP_VERSION과 같게
+const VERSION = '1.5.2'; // app.js의 APP_VERSION과 같게
 const CACHE = 'fitmatch-' + VERSION;
 const TOOL = 'fitmatch-mp-2'; // 몸 위치와 옷 윤곽을 찾는 도구(약 22MB). 처음 쓸 때 한 번만 받는다
 const FILES = ['./', 'index.html', 'core.js', 'fit.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
