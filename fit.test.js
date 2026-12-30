@@ -18,6 +18,24 @@ test('실측이 큰 옷은 더 넓고 길게 나온다', () => {
   const a = go({ shoulder: 46, chest: 50, length: 62 }), b = go({ shoulder: 46, chest: 62, length: 74 }); assert.ok(b[0] > a[0] + 8 && b[1] > a[1] + 15, JSON.stringify([a, b]));
 });
 test('밑단 점을 옮기면 그만큼 따라온다', () => { const go = move => Fit.wear(photo, body, [{ kind: 'top', im: tee, m: {}, move }]).handles.top.Hl; const a = go({}), b = go({ Hl: [-20, 30] }); assert.ok(Math.abs(b[0] - a[0] + 20) < 1 && Math.abs(b[1] - a[1] - 30) < 1); });
+// 앞이 열린 재킷: 몸판 100~300, 가운데 185~215가 y 90부터 트여 있고 긴소매가 떨어져 있다
+const jacket = (open, tall = 440) => picture(400, tall, (x, y) => ((x > 100 && x < 300 && y > 10 && y < tall - 10) || (y > 20 && y < 90 && x > 20 && x < 380) || (y > 20 && y < 340 && ((x > 20 && x < 75) || (x > 325 && x < 380)))) && !(open && y > 90 && x > 185 && x < 215), [30, 90, 40]);
+const green = (d, x, y) => { const i = (y * W + x) * 4; return Math.abs(d[i] - 30) < 25 && Math.abs(d[i + 1] - 90) < 30; }, red = (d, x, y) => { const i = (y * W + x) * 4; return d[i] > 140 && d[i + 1] < 70; };
+test('아우터는 상의를 덮고, 앞이 열려 있으면 안의 상의가 보인다', () => {
+  const go = im => Fit.wear(photo, body, [{ kind: 'top', im: tee, m: {}, move: {} }, { kind: 'outer', im, m: {}, move: {} }]), a = go(jacket(true)), b = go(jacket(false)); assert.deepStrictEqual([a.failed, b.failed], [[], []]);
+  for (const r of [a, b]) { for (const n of ['Sl', 'Sr', 'Al', 'Ar', 'Wl', 'Wr', 'Hl', 'Hr', 'N', 'Cl', 'Cr', 'El', 'Er']) assert.ok(r.handles.outer[n], n); for (const e of ['Al', 'Wl']) assert.ok(r.handles.outer[e][0] < r.handles.top[e][0], e); assert.ok(green(r.data, 310, 380) && green(r.data, 410, 380)); }
+  assert.ok(red(a.data, 360, 380), '열린 앞섶'); assert.ok(green(b.data, 360, 380), '닫힌 앞섶');
+  let peek = 0; for (let y = 260; y < 420; y++) for (let x = 0; x < W; x++) if (red(b.data, x, y)) peek++; assert.ok(peek < 60, '상의가 삐져나온 점 ' + peek);
+});
+test('잠근 아우터는 가슴이 뚫리지 않고, 투명도가 애매한 점이 있어도 같다', () => {
+  const im = jacket(false); for (let y = 30; y < 420; y += 7) im.data[(y * 400 + 101) * 4 + 3] = 201; const r = Fit.wear(photo, body, [{ kind: 'top', im: tee, m: {}, move: {} }, { kind: 'outer', im, m: {}, move: {} }]);
+  for (let y = 270; y < 430; y += 10) for (const x of [320, 360, 400]) assert.ok(green(r.data, x, y), x + ',' + y);
+});
+test('긴 코트는 길게, 짧은 재킷은 짧게 입힌다', () => { const hem = im => Fit.wear(photo, body, [{ kind: 'outer', im, m: {}, move: {} }]).handles.outer.Hl[1], s = hem(jacket(true)), l = hem(jacket(true, 760)); assert.ok(l > s + 120 && l < 860, s + ' ' + l); });
+test('아우터 점도 제 부위만 움직이고 전체 이동이 된다', () => {
+  const im = jacket(true), go = move => Fit.wear(photo, body, [{ kind: 'outer', im, m: {}, move }]).handles.outer, a = go({}), near = (p, q, x, y) => Math.abs(q[0] - p[0] - x) < 1.5 && Math.abs(q[1] - p[1] - y) < 1.5;
+  const all = go({ All: [15, -10] }); for (const n in a) assert.ok(near(a[n], all[n], 15, -10), 'All ' + n); for (const n of ['Sl', 'Ar', 'Wl', 'Hr', 'N']) assert.ok(near(a[n], go({ [n]: [8, 6] })[n], 8, 6), n);
+});
 test('바지는 발목 근처까지 내려온다', () => { const r = Fit.wear(photo, body, [{ kind: 'bottom', im: jeans, m: {}, move: {} }]); assert.ok(Math.abs(r.handles.bottom.Bl[1] - 860) < 45, String(r.handles.bottom.Bl)); });
 test('빈 사진과 옆모습은 오류 없이 거른다', () => { const r = Fit.wear(photo, body, [{ kind: 'top', im: picture(100, 100, () => false), m: {}, move: {} }]); assert.deepStrictEqual(r.failed, ['top']); const s = pts.map(p => [...p]); s[11] = [365, 210, 1]; s[12] = [355, 210, 1]; assert.strictEqual(Fit.body(s, mask, W, H, prof), null); });
 test('기울어진 옷을 바로 세운다', () => {

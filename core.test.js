@@ -82,6 +82,17 @@ test('신축성이 좋으면 타이트해도 통과', () => {
   const s = v => c.judge('하의', m, { ...me, fit: '슬림' }, { stretch: v }).score;
   assert.ok(s('좋음') > s('보통') && s('보통') >= s('없음'));
 });
+test('일부만 비교하면 알려 주고, 근거가 적으면 잘 맞는다고 하지 않는다', () => {
+  const p = { fit: '레귤러', height: 175, shoulder: 46, chest: 96, arm: 61, waist: 80, thigh: 56 }, full = { shoulder: 47, chest: 54, sleeve: 61, length: 70 };
+  const a = c.judge('상의', { chest: 55 }, p); assert.strictEqual(a.verdict, '비교한 곳은 맞아요'); assert.strictEqual(a.part, '4곳 중 1곳 비교'); assert.match(a.note, /옷 치수가 없는 곳: 어깨·소매·총장/);
+  const b = c.judge('상의', full, p); assert.strictEqual(b.verdict, '잘 맞아요'); assert.strictEqual(b.note, '');
+  assert.match(c.judge('상의', full, { ...p, shoulder: 0 }).note, /내 치수가 없는 곳: 어깨\./);
+  assert.strictEqual(c.judge('상의', { ...full, sleeve: 22 }, p).note, ''); // 반팔은 빠진 것이 아니다
+  assert.strictEqual(c.judge('하의', { waist: 41, thigh: 32 }, p).verdict, '잘 맞아요');
+});
+test('추천에는 입을 수 있는 옷만 넣고, 모르는 옷은 남긴다', () => {
+  const p = { fit: '레귤러', chest: 96 }; assert.deepStrictEqual([{ chest: 55 }, { chest: 40 }, { chest: 75 }, {}].map(m => c.wearable(c.judge('상의', m, p))), [true, false, false, true]); assert.ok(c.wearable(null));
+});
 test('개인 보정값', () => {
   const m = { shoulder: 47, chest: 57, sleeve: 61, length: 70 };
   assert.equal(c.judge('상의', m, me).score < 100, true);

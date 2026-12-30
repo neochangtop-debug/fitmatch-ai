@@ -52,6 +52,7 @@ const GIVE = { 없음: { chest: -1, hip: -1, thigh: -1 }, 좋음: { chest: 4, wa
 const THICK = ['얇음', '보통', '두꺼움'];
 const ADJ = ['shoulder', 'chest', 'sleeve', 'waist', 'hip', 'thigh']; // 프로필에서 직접 보정할 수 있는 부위
 
+const BODY_OF = { shoulder: 'shoulder', chest: 'chest', sleeve: 'arm', waist: 'waist', hip: 'hip', thigh: 'thigh', rise: 'rise', size: 'foot' }; // 옷 부위와 견줄 내 치수. 총장은 judge에서 정한다
 const r1 = n => Math.round(n * 10) / 10;
 
 function judge(cat, m, p, opt = {}) {
@@ -116,19 +117,26 @@ function judge(cat, m, p, opt = {}) {
     const w = WEIGHT[cat][x.key];
     sum += w * x.loss; total += w;
   }
+  // 치수가 없어 비교하지 못한 부위. 반팔 소매처럼 일부러 빼는 부위는 세지 않는다
+  const skip = PARTS[cat].filter(k => !m[k] || !(p[BODY_OF[k] || (cat === '하의' ? 'length' : 'height')] || (k === 'length' && opt.ref?.m?.length))).map(k => ({ key: k, body: !!m[k] }));
+  const names = b => skip.filter(x => x.body === b).map(x => LABEL[x.key].replace(/단면|너비|길이|\(mm\)/, '')).join('·');
+  const note = skip.length ? `${parts.length + skip.length}곳 중 ${parts.length}곳만 비교했어요.${names(false) ? ` 옷 치수가 없는 곳: ${names(false)}.` : ''}${names(true) ? ` 내 치수가 없는 곳: ${names(true)}.` : ''}` : '', part = skip.length ? `${parts.length + skip.length}곳 중 ${parts.length}곳 비교` : '';
   // 핵심 부위가 없으면 점수를 내지 않는다
   const need = cat === '하의' ? 'waist' : cat === '신발' ? 'size' : 'chest';
-  if (!parts.some(x => x.key === need)) return { parts, score: null, blocked: '', verdict: '정보 부족', comment: `${LABEL[need]} 치수가 있어야 판단할 수 있어요.` };
+  if (!parts.some(x => x.key === need)) return { parts, note, part, score: null, blocked: '', verdict: '정보 부족', comment: `${LABEL[need]} 치수가 있어야 판단할 수 있어요.` };
   let score = Math.round(100 - 100 * sum / total);
   if (blocked) score = Math.min(score, 35);
-  const verdict = blocked ? '입기 어려워요' : score >= 85 ? '잘 맞아요' : score >= 70 ? '입을 만해요' : score >= 50 ? '아쉬워요' : '추천하지 않아요';
+  const verdict = blocked ? '입기 어려워요' : score >= 85 ? (total < 0.595 ? '비교한 곳은 맞아요' : '잘 맞아요') : score >= 70 ? '입을 만해요' : score >= 50 ? '아쉬워요' : '추천하지 않아요';
   const words = { shoulder: ['어깨가 좁고', '어깨가 넓고'], chest: ['품이 좁고', '품이 크고'], sleeve: ['소매가 짧고', '소매가 길고'], length: ['기장이 짧고', '기장이 길고'], waist: ['허리가 작고', '허리가 크고'], hip: ['엉덩이가 끼고', '엉덩이가 남고'], thigh: ['허벅지가 끼고', '허벅지가 남고'], rise: ['밑위가 짧고', '밑위가 길고'], size: ['작고', '크고'] };
   const off = parts.filter(x => x.state !== 'ok').sort((a, b) => b.loss * WEIGHT[cat][b.key] - a.loss * WEIGHT[cat][a.key]).slice(0, 2);
   const said = off.map(x => words[x.key][x.state === 'low' ? 0 : 1]).join(' ').replace(/고$/, '');
   const ending = { 좁: '좁아요', 넓: '넓어요', 크: '커요', 작: '작아요', 짧: '짧아요', 길: '길어요', 끼: '끼어요', 남: '남아요' };
   const comment = blocked ? `${blocked}.` : off.length ? `${p.fit} 핏 기준으로 ${said.slice(0, -1)}${ending[said.slice(-1)]}.` : `측정한 부위가 모두 ${p.fit} 핏 권장 범위 안이에요.`;
-  return { parts, score, blocked, verdict, comment };
+  return { parts, note, part, score, blocked, verdict, comment };
 }
+
+// 추천에 넣어도 되는 옷인가. 치수가 없어 모르는 옷은 빼지 않는다
+const wearable = r => !r || r.score === null || (!r.blocked && r.score >= 50);
 
 function bestSize(cat, sizes, p, opt) {
   const all = sizes.map(s => ({ name: s.name, m: s.m, ...judge(cat, s.m, p, opt) }));
@@ -395,4 +403,4 @@ function mergeState(cur, inc) {
   return { state: out, take, ...n };
 }
 
-if (typeof module !== 'undefined') module.exports = { judge, bestSize, parseChart, harmony, recommend, colorName, colorGap, lch, okSeason, convertM, inchDoubt, mergeState };
+if (typeof module !== 'undefined') module.exports = { judge, wearable, bestSize, parseChart, harmony, recommend, colorName, colorGap, lch, okSeason, convertM, inchDoubt, mergeState };
