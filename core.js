@@ -403,4 +403,19 @@ function mergeState(cur, inc) {
   return { state: out, take, ...n };
 }
 
-if (typeof module !== 'undefined') module.exports = { judge, wearable, bestSize, parseChart, harmony, recommend, colorName, colorGap, lch, okSeason, convertM, inchDoubt, mergeState };
+// 전신사진이 바뀌면 옮긴 점과 위치는 맞지 않는다. 너비·길이·통(Z, V)과 신발 앞뒤(X)만 남긴다. 바뀐 옷 수를 돌려준다
+function dropMoves(items) {
+  let n = 0; for (const i of items) {
+    const keep = Object.entries(i.fit || {}).filter(([k]) => ['X', 'Z', 'V'].includes(k)); if (keep.length < Object.keys(i.fit || {}).length) n++;
+    if (keep.length) i.fit = Object.fromEntries(keep); else delete i.fit; delete i.pos;
+  }
+  return n;
+}
+const DAY = 864e5;
+// 백업을 권할 때인가. 직접 넣은 옷이 3벌 이상이고, 백업한 적이 없거나 30일이 지났는데 그 뒤로 바뀐 것이 있을 때
+function backupDue(s, now) {
+  const own = [...s.closet, ...s.shop].filter(i => !i.sample), last = s.backupAt || 0; if (own.length < 3 || now < (s.backupHush || 0)) return false;
+  return !last || (now - last >= 30 * DAY && own.some(i => (i.at || 0) > last));
+}
+
+if (typeof module !== 'undefined') module.exports = { judge, wearable, bestSize, parseChart, harmony, recommend, colorName, colorGap, lch, okSeason, convertM, inchDoubt, mergeState, dropMoves, backupDue };

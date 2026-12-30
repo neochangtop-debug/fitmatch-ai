@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-v="1.7.0">
+<html lang="ko" data-v="1.8.0">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -57,7 +57,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--point);margin:0}
 .meter i{position:absolute;top:0;bottom:0;background:#c9dbce;border-radius:5px}
 .meter b{position:absolute;top:-4px;width:4px;height:18px;border-radius:2px;margin-left:-2px;background:var(--ok)}
 .meter b.low{background:var(--low)}.meter b.high{background:var(--high)}
-.fits{display:flex;flex-wrap:wrap;gap:4px 14px;list-style:none;padding:0;margin:4px 0 0;font-size:14px}.ok{color:var(--ok)}.low{color:var(--low)}.high{color:var(--high)}
+.chip:disabled{opacity:.4}.fits{display:flex;flex-wrap:wrap;gap:4px 14px;list-style:none;padding:0;margin:4px 0 0;font-size:14px}.ok{color:var(--ok)}.low{color:var(--low)}.high{color:var(--high)}
 .part{padding:10px 0;border-top:1px solid var(--line);font-size:14px}.part:first-child{border:0}
 .list>*{border-top:1px solid var(--line);padding:12px 0}.list>*:first-child{border:0;padding-top:0}.list>*:last-child{padding-bottom:0}
 ul{margin:8px 0 0;padding-left:18px;font-size:14px}
@@ -95,8 +95,8 @@ dialog form,.sheet{padding:16px 16px calc(20px + env(safe-area-inset-bottom));di
 <nav id="nav" aria-label="주요 메뉴"></nav>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" hidden></div>
-<script src="core.js?v=1.7.0"></script>
-<script src="fit.js?v=1.7.0"></script>
-<script src="app.js?v=1.7.0"></script>
+<script src="core.js?v=1.8.0"></script>
+<script src="fit.js?v=1.8.0"></script>
+<script src="app.js?v=1.8.0"></script>
 </body>
 </html>

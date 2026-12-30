@@ -128,3 +128,11 @@ test('백업 합치기: 실측 없는 같은 이름의 다른 옷은 버리지 �
   assert.deepStrictEqual([one.added, one.take, one.state.closet.length], [1, ['b'], 2]); assert.strictEqual(c.mergeState(one.state, st([it('a'), it('b')])).state.closet.length, 2);
   assert.strictEqual(c.mergeState(st([it('a', { chest: 55 })]), st([it('b', { chest: 55 })])).skipped, 1);
 });
+test('전신사진이 바뀌면 옮긴 점만 지우고 크기 조절은 남긴다', () => {
+  const { dropMoves } = require('./core.js'), a = [{ fit: { Hl: [3, 4], Z: [10, 0], X: [1, 0] }, pos: { x: 0 } }, { fit: { All: [5, 5] } }, { fit: { V: [5, 0] } }, {}]; assert.strictEqual(dropMoves(a), 2); assert.deepStrictEqual(a, [{ fit: { Z: [10, 0], X: [1, 0] } }, {}, { fit: { V: [5, 0] } }, {}]);
+});
+test('백업 알림은 직접 넣은 옷이 있고 오래됐을 때만 뜬다', () => {
+  const { backupDue } = require('./core.js'), D = 864e5, now = 1000 * D, own = at => [1, 2, 3].map(() => ({ at })), s = (closet, x = {}) => ({ closet, shop: [], ...x });
+  assert.ok(backupDue(s(own(now)), now)); assert.ok(!backupDue(s([{ sample: true }, ...own(1).slice(1)]), now)); assert.ok(!backupDue(s(own(now)), now - 1) === false);
+  assert.ok(!backupDue(s(own(now), { backupAt: now - 29 * D }), now)); assert.ok(backupDue(s(own(now), { backupAt: now - 31 * D }), now)); assert.ok(!backupDue(s(own(now - 40 * D), { backupAt: now - 31 * D }), now), '바뀐 것 없음'); assert.ok(!backupDue(s(own(now), { backupHush: now + D }), now));
+});

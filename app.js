@@ -1,5 +1,5 @@
 // FitMatch 화면. 계산은 core.js에 있다.
-const APP_VERSION = '1.7.0'; // 배포할 때 sw.js의 VERSION도 같이 올린다
+const APP_VERSION = '1.8.0'; // 배포할 때 sw.js의 VERSION도 같이 올린다
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -68,13 +68,15 @@ const ORDER = ['shoes', 'bottom', 'top', 'outer']; // 뒤에서 앞 순서
 const cleanOrder = o => Array.isArray(o) && o.length === 4 && ORDER.every(k => o.includes(k)) ? [...o] : [...ORDER];
 const JOINTS = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]; // 어깨 팔꿈치 손목 골반 무릎 발목
 const cleanBody = b => { const v = Object.entries(b?.pts || {}).filter(([k, p]) => JOINTS.includes(+k) && Array.isArray(p) && p.length === 2 && p.every(n => Number.isFinite(n) && n > -200 && n < 1200)); return v.length ? { key: txt(b.key, 80), pts: Object.fromEntries(v.map(([k, p]) => [k, [p[0], p[1]]])) } : null; };
+const stamp = v => Number.isFinite(v) && v > 0 && v < 1e14 ? v : 0;
+const cleanView = v => v && typeof v === 'object' ? { ids: Object.fromEntries(['outer', 'top', 'bottom', 'shoes'].map(k => [k, txt(v.ids?.[k], 40)])), order: cleanOrder(v.order), mode: pick(v.mode, ['doll', 'photo'], 'doll'), weather: pick(v.weather, ['더움', '선선', '추움'], '선선'), withShop: !!v.withShop } : null; // 마지막으로 보던 코디
 function cleanState(d) {
   const p = d?.profile || {}, arr = x => Array.isArray(x) ? x : [];
   const profile = { tone: pick(p.tone, TONES, '모름'), bodyType: pick(p.bodyType, BODIES, BODIES[0]), fit: pick(p.fit, FITS, '레귤러') };
   BODY_FIELDS.forEach(([k]) => { profile[k] = posNum(p[k]); });
   profile.adj = Object.fromEntries(ADJ.map(k => [k, Math.max(-10, Math.min(10, parseFloat(p.adj?.[k]) || 0))]));
   return {
-    profile, body: cleanBody(d?.body), closet: arr(d?.closet).map(i => cleanItem(i)), shop: arr(d?.shop).map(i => cleanItem(i, true)),
+    profile, body: cleanBody(d?.body), fitFor: txt(d?.fitFor, 80), view: cleanView(d?.view), backupAt: stamp(d?.backupAt), backupHush: stamp(d?.backupHush), closet: arr(d?.closet).map(i => cleanItem(i)), shop: arr(d?.shop).map(i => cleanItem(i, true)),
     outfits: arr(d?.outfits).map(o => ({ id: safeId(o?.id), score: Math.round(posNum(o?.score)), date: txt(o?.date, 20), order: cleanOrder(o?.order), names: arr(o?.names).map(n => txt(n)).slice(0, 4), ids: Object.fromEntries(['outer', 'top', 'bottom', 'shoes'].map(k => [k, txt(o?.ids?.[k], 40)])) })),
   };
 }
@@ -106,17 +108,19 @@ const mText = (cat, m) => PARTS[cat].filter(k => m[k]).map(k => `${LABEL[k].repl
 
 const TABS = [['profile', '프로필', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-5 4-7 8-7s8 2 8 7'], ['closet', '내 옷장', 'M9 3 3 6l1 5 3-1v11h10V10l3 1 1-5-6-3c-1 3-5 3-6 0z'], ['shop', '사이즈 비교', 'M3 8h18v8H3zM7 8v4M11 8v3M15 8v4M19 8v3'], ['fit', '코디·착용', 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z']];
 let tab = 'profile', filter = '전체', shopId = '', refId = {};
-function go(t) { tab = t; edit = false; render(); scrollTo(0, 0); }
+function go(t) { tab = t; edit = false; undos = []; held = null; render(); scrollTo(0, 0); }
 function render() {
   $('#nav').innerHTML = TABS.map(([k, n, d]) => `<button data-do="tab" data-v="${k}" ${k === tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${n}</button>`).join('');
   $('#main').innerHTML = { profile: vProfile, closet: vCloset, shop: vShop, fit: vFit }[tab]();
-  if (tab === 'fit') drawStage();
+  if (tab === 'fit') { drawStage(); keepView(); }
 }
 
+const ago = t => { const a = new Date(t), b = new Date(), d = Math.round((new Date(b.getFullYear(), b.getMonth(), b.getDate()) - new Date(a.getFullYear(), a.getMonth(), a.getDate())) / DAY); return d < 1 ? '오늘' : `${d}일 전`; };
+const remind = () => backupDue(S, Date.now()) ? `<div class="card" id="remind"><p>${S.backupAt ? `마지막 백업이 ${ago(S.backupAt)}이에요.` : '아직 백업한 적이 없어요.'} 브라우저 데이터를 지우면 옷장도 사라져요.</p><div class="row" style="margin-top:10px"><button class="btn" data-do="backup">지금 백업</button><button class="btn line auto" data-do="backup-later">나중에</button></div></div>` : '';
 // ---------- 1. 프로필 ----------
 function vProfile() {
   const p = S.profile;
-  return `<section class="tab"><div><h1>내 사이즈</h1><p class="mute">여기 적은 치수로 모든 사이즈를 판정해요.</p></div>
+  return `<section class="tab"><div><h1>내 사이즈</h1><p class="mute">여기 적은 치수로 모든 사이즈를 판정해요.</p></div>${remind()}
   <div class="card"><h2>신체 치수</h2><form id="pf"><div class="g2">${BODY_FIELDS.map(([k, n]) => `<label class="f">${n}<input name="${k}" type="number" inputmode="decimal" step="0.1" min="0" max="999" value="${p[k] || ''}"></label>`).join('')}</div>
   <p class="mute" style="margin:12px 0">팔길이는 어깨 끝에서 손목까지, 하의 총장은 잘 맞는 바지의 허리부터 밑단까지 재세요. 모르는 칸은 비워 두면 판정에서 빠져요. 적는 대로 저장돼요.</p><button class="btn">치수 저장</button></form></div>
   <div class="card"><h2>선호 핏</h2>${chips('p-fit', FITS, p.fit)}<h2 style="margin-top:18px">체형</h2>${chips('p-bodyType', BODIES, p.bodyType)}<h2 style="margin-top:18px">퍼스널 컬러</h2>${chips('p-tone', TONES, p.tone)}</div>
@@ -128,7 +132,7 @@ function vProfile() {
 // ---------- 2. 옷장 ----------
 function vCloset() {
   const list = S.closet.filter(i => filter === '전체' || i.category === filter);
-  return `<section class="tab"><div class="row between"><div><h1>내 옷장</h1><p class="mute">${S.closet.length}벌</p></div><button class="btn point auto" data-do="add">옷 추가</button></div>
+  return `<section class="tab"><div class="row between"><div><h1>내 옷장</h1><p class="mute">${S.closet.length}벌</p></div><button class="btn point auto" data-do="add">옷 추가</button></div>${remind()}
   ${chips('filter', ['전체', ...CATS], filter)}
   ${list.length ? `<div class="grid">${list.map(i => `<button class="card item" data-do="edit" data-v="${i.id}"><div class="pic">${P[i.id] ? `<img src="${P[i.id]}" alt="">` : icon(i.category, i.color)}${i.fav ? '<span class="star">잘 맞음</span>' : ''}</div><div class="t"><b>${esc(i.name)}</b><span class="mute"><i class="dot" style="background:${i.color}"></i>${esc(i.colorName)}${i.sample ? ' · 예시' : ''}</span><p class="mute">${mText(i.category, i.m)}</p>${closetScore(i)}</div></button>`).join('')}</div>` : '<div class="card"><p>아직 옷이 없어요. ‘옷 추가’로 자주 입는 옷부터 넣어 보세요.</p></div>'}</section>`;
 }
@@ -548,6 +552,10 @@ function initLook() {
   look = look || { outer: '', top: first('상의'), bottom: first('하의'), shoes: first('신발') };
   for (const [k, c] of SLOTS) if (!(k === 'shoes' && look[k] === '') && find(look[k])?.category !== c) look[k] = k === 'outer' ? '' : first(c);
 }
+function keepView() { // 고른 옷과 화면을 기억해 다음에 이어 본다
+  const v = { ids: { ...look }, order: [...order], mode, weather, withShop }; if (JSON.stringify(v) === JSON.stringify(S.view)) return; S.view = v; if (db) save();
+}
+function openView() { const v = S.view; look = v ? { ...v.ids } : null; order = v ? [...v.order] : [...ORDER]; mode = v?.mode || 'doll'; weather = v?.weather || '선선'; withShop = !!v?.withShop; }
 function vFit() {
   initLook();
   const w = wear(), h = harmony(w, S.profile.tone);
@@ -556,7 +564,7 @@ function vFit() {
   return `<section class="tab"><div><h1>코디·착용</h1><p class="mute">${mode === 'photo' ? '몸에 맞춘 뒤 옷 실측과 내 치수의 차이만큼 크기를 조절해요.' : '마네킹은 내 치수와 옷 실측 비율로 그려요.'}</p></div>
   <div class="card"><div class="row between" style="margin-bottom:10px"><div class="wrap"><button class="chip" aria-pressed="${mode === 'doll'}" data-do="mode" data-v="doll">마네킹</button><button class="chip" aria-pressed="${mode === 'photo'}" data-do="mode" data-v="photo">내 사진</button></div><button class="link" data-do="export">이미지 저장</button></div>
   <div class="stage ${edit ? 'editing' : ''}" id="stage"><canvas id="cv" width="720" height="960" role="img" aria-label="선택한 옷을 입힌 미리보기"></canvas><div class="scan"></div></div>
-  <div class="wrap" style="margin-top:10px"><button class="chip" aria-pressed="${tucked()}" data-do="tuck">상의 넣어 입기</button>${mode === 'photo' ? `<button class="chip" aria-pressed="${edit}" data-do="edit-fit">${edit ? '고치기 끝' : '옷 위치 고치기'}</button>` : ''}</div>
+  <div class="wrap" style="margin-top:10px"><button class="chip" aria-pressed="${tucked()}" data-do="tuck">상의 넣어 입기</button>${mode === 'photo' ? `<button class="chip" aria-pressed="${edit}" data-do="edit-fit">${edit ? '고치기 끝' : '옷 위치 고치기'}</button>` : ''}${edit ? `<button class="chip" data-do="fit-undo" ${undos.length ? '' : 'disabled'}>되돌리기</button>` : ''}</div>
   ${mode === 'photo' ? `<label class="check"><input type="checkbox" data-change="auto" ${auto ? 'checked' : ''}>몸에 맞춰 입히기</label>${auto ? `<p class="mute" id="fitnote" role="status" style="margin:4px 0 10px">${noteText()}</p>${noPhoto(w)}${edit ? `<div class="wrap">${fitItems().map(k => `<button class="chip" aria-pressed="${layer === k}" data-do="layer" data-v="${k}">${KIND[k]} 고치기</button>`).join('')}${fitItems().length ? `<button class="chip" aria-pressed="${layer === 'body'}" data-do="layer" data-v="body">몸 기준점</button>` : ''}</div>${layer === 'body' ? '<p class="mute" style="margin-top:10px">어깨, 팔꿈치, 손목, 골반, 무릎, 발목 점을 한 번만 맞춰 두면 모든 옷에 쓰여요.</p>' : ''}${fitItems().includes(layer) ? `<div class="g2" style="margin-top:14px">${[['Z0', '전체 너비'], ['Z1', '전체 길이'], ...(layer === 'shoes' ? [] : [['V0', layer === 'bottom' ? '바지통' : '소매 폭']])].map(([k, n]) => `<label class="f">${n}<input type="range" data-fit="${k}" min="-40" max="60" value="${find(look[layer]).fit?.[k[0]]?.[k[1]] || 0}"></label>`).join('')}</div>` : ''}${layer === 'shoes' && fitItems().includes('shoes') ? '<button class="link" data-do="shoe-flip">신발 앞뒤 바꾸기</button> ' : ''}<button class="link" data-do="fit-reset">처음 맞춤으로 되돌리기</button>` : ''}` : ''}` : ''}${mode === 'photo' && !auto && fitFail ? `<p role="status" class="low" style="font-size:13px;margin:4px 0 10px">${fitFail}</p>` : ''}${mode === 'photo' && !auto && !edit ? '<p class="mute">옷을 옮기려면 ‘옷 위치 고치기’를 누르세요.</p>' : ''}${mode === 'photo' && !auto && edit ? `<p class="mute" style="margin:10px 0">옷을 고른 뒤 끌어서 옮기고, 두 손가락으로 크기를 맞추세요. 위치는 옷마다 저장돼요.</p><div class="wrap">${SLOTS.filter(([k]) => w[k]).map(([k, n]) => `<button class="chip" aria-pressed="${layer === k}" data-do="layer" data-v="${k}">${n}</button>`).join('')}</div><div class="row" style="margin-top:4px"><button class="link" data-do="front">앞으로</button><button class="link" data-do="back">뒤로</button><button class="link" data-do="pos-reset">위치 초기화</button></div><div class="g2"><label class="f">너비<input type="range" data-pos="w" min="5" max="130" value="${Math.round((posOf(layer)?.w || 0.4) * 100)}"></label><label class="f">길이<input type="range" data-pos="h" min="3" max="110" value="${Math.round((posOf(layer)?.h || 0.4) * 100)}"></label></div><label class="f">진하기<input type="range" data-pos="o" min="20" max="100" value="${Math.round((posOf(layer)?.o ?? 1) * 100)}"></label>` : ''}</div>
   ${mode === 'photo' ? sizeCard(w) : ''}<div class="card"><h2>옷 고르기</h2><div class="g2">${SLOTS.map(([k, c]) => `<label class="f">${c}<select data-change="slot" data-slot="${k}">${k === 'top' || k === 'bottom' ? '' : '<option value="">안 함</option>'}${S.closet.filter(i => i.category === c).map(i => opt(i, k)).join('')}${S.shop.some(i => i.category === c) ? `<optgroup label="살까 말까">${S.shop.filter(i => i.category === c).map(i => opt(i, k)).join('')}</optgroup>` : ''}</select></label>`).join('')}</div></div>
   ${h ? `<div class="card"><div class="row between"><h2 style="margin:0">배색 점수</h2><span class="score">${h.score}<small>점</small></span></div><ul>${h.why.map(x => `<li>${x}</li>`).join('')}</ul><button class="btn" style="margin-top:14px" data-do="keep">코디 저장</button></div>` : '<div class="card"><p>상의와 하의가 하나씩 있어야 코디를 볼 수 있어요.</p></div>'}
@@ -638,7 +646,7 @@ function drawFlat(x, k, it) {
 let auto = true, fitted = null, fitTried = '', fitBusy = false, fitNote = '', fitFail = '', bodyInfo = null, finder = null, dotHold = null;
 const KIND = { outer: '아우터', top: '상의', bottom: '하의', shoes: '신발' }; // 몸에 맞춰 입히는 옷
 const fitItems = () => { const w = wear(); return order.filter(k => KIND[k] && w[k] && P[w[k].id]); };
-const meKey = () => P.me ? P.me.length + P.me.slice(-40) : '', myBody = () => S.body?.key === meKey() ? S.body.pts : null; // 직접 고친 몸 기준점은 그 전신사진에만 쓴다
+const photoKey = d => d ? d.length + d.slice(-40) : '', meKey = () => photoKey(P.me), myBody = () => S.body?.key === meKey() ? S.body.pts : null; // 직접 고친 몸 기준점은 그 전신사진에만 쓴다
 const fitKey = () => JSON.stringify([myBody(), P.me?.length, P.me?.slice(-40), S.profile, order, fitItems().map(k => { const it = find(look[k]); return [k, it.id, P[it.id].length, P[it.id].slice(-40), measure(it), it.fit, giveOf(it)]; })]);
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 async function bodyOf() { // 전신사진마다 한 번만 찾는다
@@ -694,12 +702,29 @@ function drawFitted(x, dots = edit) {
   if (!dots) return;
   for (const p of Object.values(fitted.handles[layer] || {})) { x.beginPath(); x.arc(p[0], p[1], 10, 0, 7); x.fillStyle = '#ffffffd9'; x.fill(); x.lineWidth = 4; x.strokeStyle = '#b5482a'; x.stroke(); }
 }
+async function newMe(data) { // 다른 전신사진이면 앞 사진에 맞춰 옮긴 점과 위치를 지운다
+  const old = P.me, all = [...S.closet, ...S.shop], was = { body: S.body, fitFor: S.fitFor, view: all.map(i => [i, i.fit, i.pos]) }, same = photoKey(data) === (old ? meKey() : S.fitFor), n = same ? 0 : dropMoves(all) + (S.body ? 1 : 0);
+  if (!same) S.body = null; S.fitFor = photoKey(data); await setPhoto('me', data); render();
+  toast(n ? '사진을 바꾸고, 앞 사진에 맞춘 옷 위치는 지웠어요' : '사진을 저장했어요', !same && old && (() => { S.body = was.body; S.fitFor = was.fitFor; for (const [i, fit, pos] of was.view) { if (fit) i.fit = fit; if (pos) i.pos = pos; } setPhoto('me', old); render(); }));
+}
 function dotAt(e) { // 손가락에서 가장 가까운 점
   if (!auto || !fitted) return null;
   const r = $('#cv').getBoundingClientRect(), p = [(e.clientX - r.left) / r.width * 720, (e.clientY - r.top) / r.height * 960];
   const n = Object.entries(fitted.handles[layer] || {}).map(([k, q]) => [k, Math.hypot(q[0] - p[0], q[1] - p[1])]).sort((a, b) => a[1] - b[1])[0];
   if (!n) return null; if (layer === 'body') return n[1] < 60 ? { name: n[0], p, id: e.pointerId, body: [...fitted.handles.body[n[0]]] } : null; const name = n[1] < 44 ? n[0] : 'All';
   return { name, p, id: e.pointerId, from: find(look[layer]).fit?.[name] || [0, 0] };
+}
+let undos = [], held = null; // held: 고치기 직전 상태
+const snapFit = () => JSON.stringify({ body: S.body || null, v: [...S.closet, ...S.shop].filter(i => i.fit || i.pos).map(i => [i.id, i.fit || null, i.pos || null]) });
+const mark = () => { held ||= snapFit(); };
+function noted() { // 고치기가 끝나면 달라졌을 때만 쌓는다
+  if (held && held !== snapFit()) { undos.push(held); if (undos.length > 30) undos.shift(); } held = null;
+  const b = $('[data-do="fit-undo"]'); if (b) b.disabled = !undos.length;
+}
+function undoFit() {
+  const u = undos.pop(); if (!u) return; const { body, v } = JSON.parse(u), old = new Map(v.map(x => [x[0], x])); held = null; S.body = body;
+  for (const i of [...S.closet, ...S.shop]) { const o = old.get(i.id); if (o?.[1]) i.fit = o[1]; else delete i.fit; if (o?.[2]) i.pos = o[2]; else delete i.pos; }
+  save(); render();
 }
 let fitWait = 0;
 const fitSoon = () => { clearTimeout(fitWait); fitWait = setTimeout(autoFit, 90); }; // 손이 잠깐 멈추면 다시 입힌다
@@ -769,7 +794,7 @@ function grab() { // 손가락 수가 바뀔 때마다 기준점을 다시 잡�
 const center = t => [t.reduce((a, q) => a + q[0], 0) / t.length, t.reduce((a, q) => a + q[1], 0) / t.length];
 const spread = t => t.length > 1 ? Math.max(10, Math.hypot(t[0][0] - t[1][0], t[0][1] - t[1][1])) : 0;
 document.addEventListener('pointerdown', e => {
-  if (e.target.id !== 'cv' || mode !== 'photo' || !edit || touch.size > 1) return;
+  if (e.target.id !== 'cv' || mode !== 'photo' || !edit || touch.size > 1) return; mark();
   if (auto) { if (!dotHold && (dotHold = dotAt(e))) e.target.setPointerCapture(e.pointerId); return; }
   touch.set(e.pointerId, [e.clientX, e.clientY]); e.target.setPointerCapture(e.pointerId); grab();
 });
@@ -784,9 +809,9 @@ document.addEventListener('pointermove', e => {
   drawStage();
 });
 for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, e => {
-  if (dotHold?.id === e.pointerId) { dotHold = null; clearTimeout(fitWait); save(); return autoFit(); }
+  if (dotHold?.id === e.pointerId) { dotHold = null; clearTimeout(fitWait); noted(); save(); return autoFit(); }
   if (!touch.delete(e.pointerId)) return;
-  grab(); save();
+  grab(); if (!touch.size) noted(); save();
   document.querySelectorAll('[data-pos]').forEach(x => { x.value = Math.round((posOf(layer)?.[x.dataset.pos] ?? 1) * 100); });
 });
 
@@ -799,9 +824,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { if 
 
 // ---------- 백업 ----------
 function download(blob, name) { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const dayOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, today = () => dayOf(new Date());
 async function replaceAll(state, photos) {
-  S = state; P = photos; lost = null; recCut = 0; order = [...ORDER]; imgs.clear(); look = null; recs = null; shopId = ''; sizePick = ''; refId = {};
+  S = state; P = photos; lost = null; recCut = 0; undos = []; held = null; openView(); imgs.clear(); recs = null; shopId = ''; sizePick = ''; refId = {};
   if (db) await store.run('photos', 'readwrite', s => { s.clear(); for (const k in P) s.put(P[k], k); }).catch(fail);
   await save(); dlg.close(); render();
 }
@@ -816,7 +841,7 @@ async function importFile(file) {
   $('#merge').onclick = () => {
     const m = mergeState(clone(S), s), mp = { ...P };
     for (const id of m.take) if (ph[id]) mp[id] = ph[id]; else delete mp[id];
-    if (!mp.me && ph.me) mp.me = ph.me;
+    if (!mp.me && ph.me) mp.me = ph.me; if (mp.me !== ph.me) dropMoves([...m.state.closet, ...m.state.shop].filter(i => m.take.includes(i.id))); // 다른 전신사진에 맞춘 위치는 가져오지 않는다
     replaceAll(m.state, mp).then(() => back(`추가 ${m.added}, 갱신 ${m.updated}, 중복 건너뜀 ${m.skipped}`));
   };
 }
@@ -844,8 +869,8 @@ const act = {
   close: () => { dlg.close(); keepLost(); },
   tab: v => go(v),
   filter: v => { filter = v; render(); },
-  'me-photo': () => pickFile('image/*', async f => { try { await setPhoto('me', await shrink(f, 1200)); render(); toast('사진을 저장했어요'); } catch { toast('이 사진 형식은 열 수 없어요. JPG나 PNG로 넣어 주세요.'); } }),
-  'me-del': () => { const old = P.me; setPhoto('me', ''); render(); toast('사진을 삭제했어요', () => { setPhoto('me', old); render(); }); },
+  'me-photo': () => pickFile('image/*', async f => { try { await newMe(await shrink(f, 1200)); } catch { toast('이 사진 형식은 열 수 없어요. JPG나 PNG로 넣어 주세요.'); } }),
+  'me-del': () => { const old = P.me; S.fitFor = meKey(); setPhoto('me', ''); render(); toast('사진을 삭제했어요', () => { setPhoto('me', old); render(); }); },
   add: () => openForm(false), edit: v => openForm(false, v), 'shop-add': () => openForm(true), 'shop-edit': v => openForm(true, v),
   'item-photo': () => { readForm(); pickFile('image/*', async f => { try { draft.raw = await shrink(f, 2400); draft.cut = true; draft.how = 'auto'; await applyPhoto(true); } catch { toast('이 사진 형식은 열 수 없어요. JPG나 PNG로 넣어 주세요.'); } }); },
   'item-photo-del': () => { readForm(); draft.job = (draft.job || 0) + 1; draft.photo = draft.raw = draft.work = ''; if (draft.isNew) return drawForm(); const id = draft.item.id, old = P[id]; keepPhoto().then(() => toast('사진을 뺐어요', () => { setPhoto(id, old); if (draft?.item.id === id && $('#itemf')) { draft.photo = old; drawForm(); } render(); })); },
@@ -892,9 +917,10 @@ const act = {
   layer: v => { layer = v; render(); },
   tuck: () => { const a = order.indexOf('top'), b = order.indexOf('bottom'); [order[a], order[b]] = [order[b], order[a]]; render(); scan(); },
   front: () => shift(1), back: () => shift(-1),
-  'shoe-flip': () => { const it = find(look.shoes); if (!it) return; it.fit = { ...it.fit, X: [it.fit?.X?.[0] ? 0 : 1, 0] }; save(); render(); },
-  'fit-reset': () => { if (layer === 'body') { if (!myBody()) return toast('고친 점이 없어요'); S.body = null; save(); return render(); } const it = find(look[layer]); if (!it?.fit) return toast('고친 점이 없어요'); delete it.fit; save(); render(); },
-  'pos-reset': () => { const it = find(look[layer]); delete it.pos; save(); render(); },
+  'shoe-flip': () => { const it = find(look.shoes); if (!it) return; mark(); it.fit = { ...it.fit, X: [it.fit?.X?.[0] ? 0 : 1, 0] }; noted(); save(); render(); },
+  'fit-reset': () => { if (layer === 'body') { if (!myBody()) return toast('고친 점이 없어요'); mark(); S.body = null; noted(); save(); return render(); } const it = find(look[layer]); if (!it?.fit) return toast('고친 점이 없어요'); mark(); delete it.fit; noted(); save(); render(); },
+  'fit-undo': undoFit,
+  'pos-reset': () => { const it = find(look[layer]); mark(); delete it.pos; noted(); save(); render(); },
   weather: v => { weather = v; recs = null; render(); },
   recommend: () => { const all = withShop ? [...S.closet, ...S.shop] : S.closet, pool = all.filter(fitsMe); recCut = all.length - pool.length; recs = recommend(pool, S.profile.tone, weather); render(); },
   'use-rec': v => { const r = recs[v]; look = Object.fromEntries(SLOTS.map(([k]) => [k, r[k]?.id || ''])); showLook(); },
@@ -905,10 +931,11 @@ const act = {
   'use-saved': v => { const o = S.outfits.find(x => x.id === v); if (SLOTS.some(([k]) => o.ids[k] && !find(o.ids[k]))) return toast('옷장에서 삭제된 옷이 있어 입힐 수 없어요'); look = Object.fromEntries(SLOTS.map(([k]) => [k, o.ids[k] || ''])); order = [...o.order]; showLook(); },
   'del-saved': v => { const n = S.outfits.findIndex(x => x.id === v), [o] = S.outfits.splice(n, 1); save(); render(); toast('코디를 삭제했어요', () => { S.outfits.splice(n, 0, o); save(); render(); }); },
   export: () => { const on = auto && mode === 'photo' && !!fitted && fitItems().length > 0, c = canvas(720, 960); if (on) drawFitted(c.getContext('2d'), false); (on ? c : $('#cv')).toBlob(b => download(b, `fitmatch-${today()}.png`)); },
-  settings: () => sheet(`<div class="sheet">${top_('백업·설정')}<p class="mute">데이터는 이 브라우저에만 있어요. 브라우저 데이터를 지우면 함께 사라지니 가끔 백업해 두세요. 백업 파일에는 사진과 신체 치수가 들어 있어요.</p><button class="btn" data-do="backup">백업 파일 저장</button><button class="btn line" data-do="restore">백업 불러오기</button><button class="btn line" data-do="clear-sample">예시 옷 지우기</button><button class="btn line bad" data-do="wipe">모든 데이터 지우기</button><div class="row between"><span class="mute">버전 ${APP_VERSION}</span><span><button class="link" data-do="update-check">새 버전 확인</button><button class="link" data-do="update-force">앱 파일 다시 받기</button></span></div><p class="mute">화면이 예전 그대로면 ‘앱 파일 다시 받기’를 누르세요. 옷과 사진은 지워지지 않아요.</p></div>`),
+  settings: () => sheet(`<div class="sheet">${top_('백업·설정')}<p class="mute">데이터는 이 브라우저에만 있어요. 브라우저 데이터를 지우면 함께 사라지니 가끔 백업해 두세요. 백업 파일에는 사진과 신체 치수가 들어 있어요.</p><p>${S.backupAt ? `마지막 백업: ${dayOf(new Date(S.backupAt))} (${ago(S.backupAt)})` : '아직 백업한 적이 없어요.'}</p><button class="btn" data-do="backup">백업 파일 저장</button><button class="btn line" data-do="restore">백업 불러오기</button><button class="btn line" data-do="clear-sample">예시 옷 지우기</button><button class="btn line bad" data-do="wipe">모든 데이터 지우기</button><div class="row between"><span class="mute">버전 ${APP_VERSION}</span><span><button class="link" data-do="update-check">새 버전 확인</button><button class="link" data-do="update-force">앱 파일 다시 받기</button></span></div><p class="mute">화면이 예전 그대로면 ‘앱 파일 다시 받기’를 누르세요. 옷과 사진은 지워지지 않아요.</p></div>`),
   'update-now': reloadApp, 'update-force': refreshApp,
   'update-check': async () => { let v; try { v = await newest(); } catch { return toast('인터넷에 연결한 뒤 다시 눌러 주세요'); } if (!v || v === APP_VERSION) return toast(`지금이 최신 버전이에요 (${APP_VERSION})`); swReg?.update().catch(() => {}); updateBar(true); toast(`새 버전 ${v}이 있어요`, refreshApp, '받기'); },
-  backup: () => { download(new Blob([JSON.stringify({ app: 'fitmatch', version: 1, state: S, photos: P })], { type: 'application/json' }), `fitmatch-backup-${today()}.json`); dlg.close(); toast('백업 파일을 만들었어요'); },
+  backup: () => { S.backupAt = Date.now(); S.backupHush = 0; save(); download(new Blob([JSON.stringify({ app: 'fitmatch', version: 1, state: S, photos: P })], { type: 'application/json' }), `fitmatch-backup-${today()}.json`); dlg.close(); render(); toast('백업 파일을 만들었어요. 다운로드 폴더에 있어요.'); },
+  'backup-later': () => { S.backupHush = Date.now() + 7 * DAY; save(); render(); },
   restore: () => pickFile('.json,application/json', importFile),
   'clear-sample': () => { const old = clone(S); S.closet = S.closet.filter(i => !i.sample); S.shop = S.shop.filter(i => !i.sample); recs = null; save(); dlg.close(); render(); toast('예시 옷을 지웠어요', () => { S = old; save(); render(); }); },
   wipe: () => confirmSheet('모든 데이터 지우기', '치수, 사진, 옷장, 코디를 모두 지워요. 되돌릴 수 없어요.', '모두 지우기', () => replaceAll(cleanState({}), {}).then(() => toast('모두 지웠어요'))),
@@ -932,7 +959,7 @@ document.addEventListener('change', e => {
   if (c === 'slot') { look[t.dataset.slot] = t.value; layer = t.dataset.slot; render(); scan(); }
   if (c === 'auto') { fitTried = fitFail = ''; auto = t.checked; render(); }
   if (c === 'withShop') { withShop = t.checked; recs = null; render(); }
-  if (t.dataset.pos || t.dataset.fit) save();
+  if (t.dataset.pos || t.dataset.fit) { noted(); save(); }
   if (t.name === 'category' && draft) { readForm(); delete draft.item.fit; drawForm(); }
   if (t.name === 'color' && draft) { readForm(); draft.item.colorName = colorName(t.value); drawForm(); }
   if (t.dataset.map) { readForm(); const u = draft.unknown[t.dataset.map]; if (t.value) draft.map[u] = t.value; else delete draft.map[u]; parseDraft(); }
@@ -945,6 +972,7 @@ document.addEventListener('input', e => {
   if (own === 'pf') { S.profile[e.target.name] = posNum(e.target.value); save(); }
   if (own === 'adjf') { (S.profile.adj ||= {})[e.target.name] = Math.max(-10, Math.min(10, parseFloat(e.target.value) || 0)); save(); }
   if (e.target.id === 'tilt') { const c = turned(E.cur, +e.target.value), x = $('#ed').getContext('2d'), w = E.cur.width, h = E.cur.height, k = Math.min(w / c.width, h / c.height); $('#tiltv').textContent = e.target.value + '°'; x.clearRect(0, 0, w, h); x.drawImage(c, (w - c.width * k) / 2, (h - c.height * k) / 2, c.width * k, c.height * k); }
+  if (e.target.dataset.fit || e.target.dataset.pos) mark();
   const z = e.target.dataset.fit; if (z) { const it = find(look[layer]), v = [...(it.fit?.[z[0]] || [0, 0])]; v[z[1]] = +e.target.value; it.fit = { ...it.fit, [z[0]]: v }; fitSoon(); }
   if (['neckw', 'neckh'].includes(e.target.id) && E?.neck) { E.neck[e.target.id === 'neckw' ? 'rx' : 'ry'] = e.target.value / 100 * E.neck.bw; paintEditor(); }
   if (e.target.id === 'brush') E.size = +e.target.value; const k = e.target.dataset.pos; if (k) { const p = posOf(layer), v = e.target.value / 100; if (k === 'w') p.x += (p.w - v) / 2; p[k] = v; drawStage(); } });
@@ -959,7 +987,7 @@ document.addEventListener('input', e => {
     keys.forEach((k, i) => { P[k] = vals[i]; });
     navigator.storage?.persist?.();
   } catch (e) { console.warn(e); toast('이 브라우저에서는 저장이 되지 않아요'); }
-  render();
+  openView(); render();
   if (document.documentElement.dataset.v !== APP_VERSION) updateBar(true); // 화면과 코드의 버전이 다르면 옛 파일이 섞인 것이다
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
     swReg = reg; navigator.serviceWorker.addEventListener('controllerchange', checkVersion); checkVersion();
