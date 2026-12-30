@@ -175,6 +175,30 @@ const Fit = (() => {
     return { kind: 'bottom', w, h, y0, cy, gap, gapAt, split, all, legs };
   }
 
+  // 위에서 찍은 신발. 두 짝을 나누고 짝마다 앞뒤 방향과 폭을 잰다. 옆에서 찍은 사진은 null
+  function shoesPoints(im) {
+    const { data, width: w, height: h } = im, on = p => data[p * 4 + 3] > 60, id = new Int32Array(w * h), sets = [];
+    for (let p = 0; p < w * h; p++) if (!id[p] && on(p)) { const q = [p], n = sets.length + 1; id[p] = n; for (let i = 0; i < q.length; i++) { const t = q[i], x = t % w; for (const u of [x ? t - 1 : -1, x < w - 1 ? t + 1 : -1, t - w, t + w]) if (u >= 0 && u < w * h && !id[u] && on(u)) { id[u] = n; q.push(u); } } sets.push(q); }
+    if (!sets.length) return null; sets.sort((a, b) => b.length - a.length); let two = sets[1]?.length > sets[0].length * 0.4 ? sets.slice(0, 2) : null;
+    if (!two) {
+      const one = sets[0], cols = new Uint32Array(w); let x0 = w, x1 = 0, y0 = h, y1 = 0; for (const p of one) { const x = p % w, y = (p / w) | 0; cols[x]++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      const W = x1 - x0 + 1, H = y1 - y0 + 1; if (W > H * 1.35) return null;
+      if (W > H * 0.62) { let cut = 0, low = 1e9; for (let x = Math.round(x0 + W * 0.35); x <= x0 + W * 0.65; x++) if (cols[x] + Math.abs(x - x0 - W / 2) * 0.3 < low) { low = cols[x] + Math.abs(x - x0 - W / 2) * 0.3; cut = x; } two = [one.filter(p => p % w < cut), one.filter(p => p % w >= cut)]; } // 두 짝이 붙어 찍혔다
+      else two = [one];
+    }
+    const N = 20, list = two.map(q => {
+      let cx = 0, cy = 0, xx = 0, yy = 0, xy = 0; for (const p of q) { cx += p % w; cy += (p / w) | 0; } cx /= q.length; cy /= q.length; for (const p of q) { const x = p % w - cx, y = ((p / w) | 0) - cy; xx += x * x; yy += y * y; xy += x * y; }
+      const t = Math.atan2(2 * xy, xx - yy) / 2, a = Math.sin(t) < 0 ? [-Math.cos(t), -Math.sin(t)] : [Math.cos(t), Math.sin(t)]; if (a[1] < 0.7) return null; // 옆으로 누운 신발
+      let t0 = 1e9, t1 = -1e9; for (const p of q) { const d = (p % w - cx) * a[0] + (((p / w) | 0) - cy) * a[1]; t0 = Math.min(t0, d); t1 = Math.max(t1, d); }
+      const lo = Array(N).fill(1e9), hi = Array(N).fill(-1e9), own = new Uint8Array(w * h); for (const p of q) { own[p] = 1; const x = p % w - cx, y = ((p / w) | 0) - cy, i = clamp(Math.floor((x * a[0] + y * a[1] - t0) / (t1 - t0 + 1) * N), 0, N - 1), s = -x * a[1] + y * a[0]; lo[i] = Math.min(lo[i], s); hi[i] = Math.max(hi[i], s); }
+      const wide = lo.map((v, i) => Math.max(1, hi[i] - v)), m = median(wide.slice(4, 16).map((_, i) => (lo[i + 4] + hi[i + 4]) / 2)); if ((t1 - t0) < Math.max(...wide) * 1.2) return null;
+      return { a, own, wide, len: t1 - t0, x: cx, y: cy, top: [cx + a[0] * t0 - a[1] * m, cy + a[1] * t0 + a[0] * m] };
+    });
+    if (list.some(q => !q)) return null; list.sort((p, q) => p.x - q.x); if (list[1] && Math.abs(list[1].y - list[0].y) > list[1].x - list[0].x) return null;
+    // 앞볼이 뒤꿈치보다 넓다. 신발 코가 사진 위쪽을 향하면 up
+    const at = z => list.reduce((v, q) => v + (q.wide[z] + q.wide[z + 1] + q.wide[z + 2]) / q.len, 0); return { kind: 'shoes', list, up: at(4) >= at(13) };
+  }
+
   // ---------- 몸 ----------
   // pts: 화면 좌표의 관절 33개 [x, y, 보임], mask: 화면 크기의 몸 윤곽(0~255)
   function body(pts, mask, W, H, profile = {}) {
@@ -183,7 +207,7 @@ const Fit = (() => {
     const [sl, sr] = lr(11, 12), [hl, hr] = lr(23, 24), sm = mid(sl, sr), hm = mid(hl, hr), sw = dist(sl, sr), hw = dist(hl, hr), torso = dist(sm, hm);
     if (sw < W * 0.04 || torso < sw * 0.6 || sm[1] > hm[1]) return null; // 옆모습이나 앉은 사진
     const on = (x, y) => { x = Math.round(x); y = Math.round(y); return x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x] > 127; };
-    const limb = s => { const [, e, w, f, , k, a] = id[s].map(i => pts[i]); return { elbow: e, wrist: w, finger: f, knee: k, ankle: a }; };
+    const limb = s => { const [, e, w, f, , k, a] = id[s].map(i => pts[i]); return { elbow: e, wrist: w, finger: f, knee: k, ankle: a, toe: pts[s === 'l' === flip ? 31 : 32] }; };
     const center = y => lerp(sm[0], hm[0], clamp((y - sm[1]) / (hm[1] - sm[1]), -0.3, 1.25));
     const guess = y => { const t = clamp((y - sm[1]) / (hm[1] - sm[1]), 0, 1.15); return t < 0.55 ? lerp(sw * 0.5, sw * 0.42, t / 0.55) : lerp(sw * 0.42, Math.max(hw * 0.86, sw * 0.44), (t - 0.55) / 0.6); };
     const la = limb('l'), ra = limb('r');
@@ -358,6 +382,36 @@ const Fit = (() => {
     return { data: out, handles };
   }
 
+  function footOf(b, s) { // 전신사진에서 한쪽 발이 차지하는 곳. 발목부터 발끝까지의 축과 줄마다의 폭
+    const a = s < 0 ? b.l : b.r, o = s < 0 ? b.r : b.l, A = a.ankle, mx = (A[0] + o.ankle[0]) / 2, R = b.sw * 0.42, rows = []; let miss = 0;
+    for (let y = Math.round(A[1]); y < Math.min(b.H, A[1] + b.sw * 0.75) && miss < 4; y++) { let lo = 0, hi = 0, n = 0; for (let x = Math.round(A[0] - R); x <= A[0] + R; x++) if ((x - mx) * s > 0 && b.on(x, y)) { if (!n++) lo = x; hi = x; } if (n > 2) { rows.push([y, lo, hi]); miss = 0; } else miss++; }
+    const end = rows.length > b.sw * 0.1 ? rows.at(-1)[0] : A[1] + b.sw * 0.28, low = rows.filter(r => r[0] > end - (end - A[1]) * 0.35), c = low.length ? low.reduce((v, r) => v + (r[1] + r[2]) / 2, 0) / low.length : A[0] + s * b.sw * 0.04, near = a.toe && a.toe[1] > A[1] && dist(a.toe, A) < b.sw * 0.7;
+    const T = [clamp(near ? (c + a.toe[0]) / 2 : c, A[0] - b.sw * 0.3, A[0] + b.sw * 0.3), end + 2];
+    const halfAt = y => { const r = rows[clamp(Math.round(y - A[1]), 0, rows.length - 1)]; if (!r) return 0; const x = lerp(A[0], T[0], clamp((r[0] - A[1]) / (T[1] - A[1]), 0, 1)); return Math.max(x - r[1], r[2] - x); };
+    return { A: [A[0], A[1]], T, halfAt, half: clamp(Math.max(0, ...rows.map(r => (r[2] - r[1]) / 2)), b.sw * 0.1, b.sw * 0.24) };
+  }
+  function warpShoes(im, g, b, m = {}, move = {}) { // 정면에서는 신발의 발등부터 코까지만 보인다. 그 부분을 발목 아래에 놓는다
+    const { W, H, profile: p } = b; if (!b.feet) return null; const { zx, zy, all } = whole(move), out = new Uint8ClampedArray(W * H * 4), handles = {}, up = !!move.X?.[0] !== g.up, z0 = 0.4; // z0: 뒤꿈치에서 발등이 시작되는 곳까지의 비율
+    const ks = m.size && p.foot ? clamp(1 + (m.size - p.foot - 5) / p.foot, 1, 1.25) : 1, S = im.data, w = im.width, h = im.height; // 발보다 5mm 큰 신발이 딱 맞는 것. 작은 신발도 원래 발이 비치지 않게 발은 덮는다
+    [-1, 1].forEach((s, n) => {
+      const f = footOf(b, s), e_ = n ? 'r' : 'l', q = g.list[g.list.length < 2 ? 0 : up ? 1 - n : n], flip = g.list.length < 2 && n ? -1 : 1, mh = move['H' + e_] || [0, 0], mt = move['B' + e_] || [0, 0]; // 코가 위로 찍힌 사진은 돌려 신기므로 두 짝의 자리도 바뀐다
+      const d0 = [f.T[0] - f.A[0], f.T[1] - f.A[1]], A = [f.A[0] + mh[0] + all[0], f.A[1] + mh[1] + all[1]], T = [f.A[0] + d0[0] * ks * zy + mt[0] + all[0], f.A[1] + d0[1] * ks * zy + mt[1] + all[1]]; handles['H' + e_] = A; handles['B' + e_] = T;
+      const low = Math.max(b.sw * 0.08, T[1] - A[1]), side = T[0] - A[0], dir = up ? -1 : 1, base = up ? [q.top[0] + q.a[0] * q.len, q.top[1] + q.a[1] * q.len] : q.top, a = [q.a[0] * dir, q.a[1] * dir]; // base: 신발 뒤꿈치
+      const wide = up ? [...q.wide].reverse() : q.wide, N = wide.length, most = Math.max(...wide.slice(Math.floor(N * z0))) / 2, k0 = f.half * 1.06 * ks * zx / most;
+      const raw = wide.map((v, i) => { const u = ((i + 0.5) / N - z0) / (1 - z0); return Math.max(k0, u > 0 ? Math.min(k0 * 1.3, f.halfAt(f.A[1] + d0[1] * u) * 1.06 * zx / (v / 2)) : 0); }), ks2 = raw.map((v, i) => (raw[Math.max(0, i - 1)] + v * 2 + raw[Math.min(N - 1, i + 1)]) / 4), kAt = t => { const z = clamp(t * N - 0.5, 0, N - 1), i = Math.floor(z); return lerp(ks2[i], ks2[Math.min(N - 1, i + 1)], z - i); }; // 원래 신은 신발이 옆으로 비치지 않게
+      const r = most * k0 * 1.4 + 3, x0 = Math.max(0, Math.floor(Math.min(A[0], T[0]) - r)), x1 = Math.min(W - 1, Math.ceil(Math.max(A[0], T[0]) + r)), y0 = Math.max(0, Math.floor(A[1] - 2)), y1 = Math.min(H - 1, Math.ceil(A[1] + low + 2)), Z = 5;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { // 사진을 많이 줄이므로 한 점을 25곳에서 떠 고르게 섞는다
+        const c = [0, 0, 0]; let al = 0;
+        for (let j = 0; j < Z; j++) for (let i = 0; i < Z; i++) {
+          const u = (y + (j + 0.5) / Z - 0.5 - A[1]) / low; if (u < 0 || u > 1.03) continue; const t = z0 + (1 - z0) * u, v = (x + (i + 0.5) / Z - 0.5 - A[0] - side * u) / kAt(t) * flip * -1, e = Math.abs(v) / most; if (u < 0.1 * (1 - e * e)) continue; // 발목이 닿는 가운데는 조금 낮게
+          const X = Math.round(base[0] + a[0] * t * q.len - a[1] * v), Y = Math.round(base[1] + a[1] * t * q.len + a[0] * v); if (X < 0 || Y < 0 || X >= w || Y >= h || !q.own[Y * w + X]) continue; const o = (Y * w + X) * 4, k = S[o + 3]; al += k; for (let d = 0; d < 3; d++) c[d] += S[o + d] * k;
+        }
+        const o = (y * W + x) * 4, k = al / (Z * Z); if (al >= 1 && k > out[o + 3]) { for (let d = 0; d < 3; d++) out[o + d] = c[d] / al; out[o + 3] = k; }
+      }
+    });
+    return { data: out, handles };
+  }
+
   // ---------- 합치기 ----------
   function blur(src, W, H, r) { // 상자 흐림 두 번
     let a = Float32Array.from(src), b = new Float32Array(a.length);
@@ -484,14 +538,15 @@ const Fit = (() => {
   const ready = new WeakMap(); // 같은 옷 사진은 윤곽을 한 번만 읽는다
   function prep(im, kind) {
     const old = ready.get(im); if (old?.kind === kind) return old;
-    const m = main(im), v = m && upright(m), shut = v && kind === 'outer' ? closeFront(v) : v, up = v && (kind === 'bottom' ? v : openTop(shut)), g = up && (kind === 'bottom' ? pantsPoints : topPoints)(up), open = g && shut !== v && openFront(up, g), neck = g && !open && kind === 'outer' && openNeck(up, g), r = { kind, im: up && refine(open || neck || up), g }; if (g) { g.kind = kind; g.open = !!(open || neck); } ready.set(im, r); return r;
+    const m = main(im); if (kind === 'shoes') { const s = m && refine(m), g = s && shoesPoints(s), r = { kind, im: s, g }; ready.set(im, r); return r; }
+    const v = m && upright(m), shut = v && kind === 'outer' ? closeFront(v) : v, up = v && (kind === 'bottom' ? v : openTop(shut)), g = up && (kind === 'bottom' ? pantsPoints : topPoints)(up), open = g && shut !== v && openFront(up, g), neck = g && !open && kind === 'outer' && openNeck(up, g), r = { kind, im: up && refine(open || neck || up), g }; if (g) { g.kind = kind; g.open = !!(open || neck); } ready.set(im, r); return r;
   }
   function wear(photo, b, items) { // items: 뒤에서 앞 순서 [{kind, im, m, move, give}]
     const layers = [], handles = {}, failed = [], inner = h => (y, s) => { // 안에 입은 상의의 옆선. 밑단 아래로는 없다
       const e = s < 0 ? 'l' : 'r', q = ['A', 'W', 'H'].map(n => h[n + e]), i = y < q[1][1] ? 0 : 1; return y > q[2][1] + 4 ? 0 : Math.max(0, (lerp(q[i][0], q[i + 1][0], clamp((y - q[i][1]) / (q[i + 1][1] - q[i][1] || 1), 0, 1)) - b.center(y)) * s);
     };
     for (const raw of items) {
-      const { im, g } = prep(raw.im, raw.kind), it = { ...raw, im }, r = g && (it.kind === 'bottom' ? warpPants : warpTop)(it.im, g, b, it.m, it.move, it.kind === 'outer' && handles.top ? inner(handles.top) : null, it.give);
+      const { im, g } = prep(raw.im, raw.kind), it = { ...raw, im }, r = g && (it.kind === 'shoes' ? warpShoes : it.kind === 'bottom' ? warpPants : warpTop)(it.im, g, b, it.m, it.move, it.kind === 'outer' && handles.top ? inner(handles.top) : null, it.give);
       if (!r) { failed.push(it.kind); continue; }
       if (r.neck) r.neck.depth = g.open ? 0.3 : neckDepth(it.im, g);
       layers.push(r);
@@ -524,6 +579,6 @@ const Fit = (() => {
     if (pair) for (const i of ok) if (iou(i, best) < 0.05 && i.area > best.area * 0.4 && i.area < best.area * 2.5) for (let p = 0; p < out.length; p++) out[p] = Math.max(out[p], i.m[p]); // 신발 두 짝
     return out;
   }
-  return { topPoints, pantsPoints, body, tps, wear, outline, upright, openTop, vote, tidy, refine, neckZone, neckJunk };
+  return { topPoints, pantsPoints, shoesPoints, body, tps, wear, outline, upright, openTop, vote, tidy, refine, neckZone, neckJunk };
 })();
 if (typeof module !== 'undefined') module.exports = Fit;

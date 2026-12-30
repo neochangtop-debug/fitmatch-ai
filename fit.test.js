@@ -52,6 +52,19 @@ test('아우터 점도 제 부위만 움직이고 전체 이동이 된다', () =
   const all = go({ All: [15, -10] }); for (const n in a) assert.ok(near(a[n], all[n], 15, -10), 'All ' + n); for (const n of ['Sl', 'Ar', 'Wl', 'Hr', 'N']) assert.ok(near(a[n], go({ [n]: [8, 6] })[n], 8, 6), n);
 });
 test('바지는 발목 근처까지 내려온다', () => { const r = Fit.wear(photo, body, [{ kind: 'bottom', im: jeans, m: {}, move: {} }]); assert.ok(Math.abs(r.handles.bottom.Bl[1] - 860) < 45, String(r.handles.bottom.Bl)); });
+// 위에서 찍은 신발 두 짝. 코(앞볼)가 넓고 뒤꿈치가 좁다. 왼쪽 짝은 초록, 오른쪽 짝은 빨강
+const shoes = (up, gap = 20) => { const im = picture(300, 400, () => false), R = 60; for (let y = 20; y < 380; y++) { const t = up ? (380 - y) / 360 : (y - 20) / 360, r = (t < 0.5 ? 38 + t * 20 : 56) * Math.sqrt(Math.max(0, 1 - Math.max(0, Math.abs(t - 0.5) - 0.38) ** 2 / 0.0146)); for (const [c, col] of [[150 - R - gap / 2, [30, 90, 40]], [150 + R + gap / 2, [200, 30, 30]]]) for (let x = Math.ceil(c - r); x <= c + r; x++) im.data.set([...col, 255], (y * 300 + x) * 4); } return im; };
+test('신발 두 짝을 나누고 코 방향을 안다', () => {
+  for (const up of [true, false]) { const g = Fit.shoesPoints(shoes(up)); assert.strictEqual(g.list.length, 2); assert.strictEqual(g.up, up); }
+  assert.strictEqual(Fit.shoesPoints(picture(400, 200, (x, y) => x > 10 && x < 390 && y > 30 && y < 170)), null, '옆모습');
+});
+test('신발을 양발에 신기고, 코가 위로 찍힌 사진은 두 짝의 자리를 바꾼다', () => {
+  const go = (im, move = {}, m = {}, b = body) => Fit.wear(photo, b, [{ kind: 'shoes', im, m, move }]), down = go(shoes(false)), up = go(shoes(true)); assert.deepStrictEqual([down.failed, up.failed], [[], []]);
+  assert.ok(green(down.data, 318, 885) && red(down.data, 402, 885)); assert.ok(red(up.data, 318, 885) && green(up.data, 402, 885)); assert.ok(green(go(shoes(true), { X: [1, 0] }).data, 318, 885), '앞뒤 바꾸기');
+  const a = up.handles.shoes, all = go(shoes(true), { All: [15, -10] }).handles.shoes; for (const n of ['Hl', 'Hr', 'Bl', 'Br']) assert.ok(Math.abs(all[n][0] - a[n][0] - 15) < 1 && Math.abs(all[n][1] - a[n][1] + 10) < 1, n);
+  const b2 = Fit.body(pts, mask, W, H, { ...prof, foot: 265 }), sz = size => go(shoes(true), {}, { size }, b2).handles.shoes.Bl[1]; assert.ok(sz(300) > sz(270) + 2 && sz(250) === sz(270));
+  const cut = pts.map(p => [...p]); cut[27] = [400, 958, 1]; assert.deepStrictEqual(go(shoes(true), {}, {}, Fit.body(cut, mask, W, H, prof)).failed, ['shoes']);
+});
 test('빈 사진과 옆모습은 오류 없이 거른다', () => { const r = Fit.wear(photo, body, [{ kind: 'top', im: picture(100, 100, () => false), m: {}, move: {} }]); assert.deepStrictEqual(r.failed, ['top']); const s = pts.map(p => [...p]); s[11] = [365, 210, 1]; s[12] = [355, 210, 1]; assert.strictEqual(Fit.body(s, mask, W, H, prof), null); });
 test('기울어진 옷을 바로 세운다', () => {
   const t = 12 * Math.PI / 180, tilted = picture(560, 600, (x, y) => { const X = (x - 280) * Math.cos(t) + (y - 300) * Math.sin(t) + 200, Y = -(x - 280) * Math.sin(t) + (y - 300) * Math.cos(t) + 220; return (X > 100 && X < 300 && Y > 10 && Y < 430) || (Y > 20 && Y < 130 && X > 20 && X < 380); });

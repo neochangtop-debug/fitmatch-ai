@@ -1,5 +1,5 @@
 // FitMatch 화면. 계산은 core.js에 있다.
-const APP_VERSION = '1.6.0'; // 배포할 때 sw.js의 VERSION도 같이 올린다
+const APP_VERSION = '1.7.0'; // 배포할 때 sw.js의 VERSION도 같이 올린다
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -56,7 +56,7 @@ function cleanItem(i, shop) {
   const o = { id: safeId(i?.id), category, name: txt(i?.name) || '이름 없음', color, colorName: txt(i?.colorName, 20) || colorName(color), season: pick(i?.season, SEASONS, '사계절'), stretch: pick(i?.stretch, STRETCH, '보통'), thick: pick(i?.thick, THICK, '보통'), elastic: !!i?.elastic, sample: !!i?.sample, at: Number.isFinite(i?.at) ? i.at : 0 };
   if (i?.pos && ['x', 'y', 'w', 'h'].every(k => Number.isFinite(i.pos[k]))) o.pos = { x: i.pos.x, y: i.pos.y, w: i.pos.w, h: i.pos.h, o: i.pos.o >= 0.2 && i.pos.o <= 1 ? i.pos.o : 1 };
   if (i?.fit && typeof i.fit === 'object') { // 자동 맞춤에서 손으로 옮긴 점
-    const v = Object.entries(i.fit).filter(([k, d]) => /^([SHCWBAEKU][lr]|N|G|All|Z|V)$/.test(k) && Array.isArray(d) && d.length === 2 && d.every(n => Number.isFinite(n) && Math.abs(n) < 720)); if (v.length) o.fit = Object.fromEntries(v.map(([k, d]) => [k, [d[0], d[1]]]));
+    const v = Object.entries(i.fit).filter(([k, d]) => /^([SHCWBAEKU][lr]|N|G|X|All|Z|V)$/.test(k) && Array.isArray(d) && d.length === 2 && d.every(n => Number.isFinite(n) && Math.abs(n) < 720)); if (v.length) o.fit = Object.fromEntries(v.map(([k, d]) => [k, [d[0], d[1]]]));
   }
   if (shop) {
     o.price = txt(i.price, 20); o.url = safeUrl(i.url);
@@ -546,7 +546,7 @@ const wear = () => Object.fromEntries(SLOTS.map(([k]) => [k, find(look[k])]));
 function initLook() {
   const first = c => S.closet.find(i => i.category === c)?.id || '';
   look = look || { outer: '', top: first('상의'), bottom: first('하의'), shoes: first('신발') };
-  for (const [k, c] of SLOTS) if (find(look[k])?.category !== c) look[k] = k === 'outer' ? '' : first(c);
+  for (const [k, c] of SLOTS) if (!(k === 'shoes' && look[k] === '') && find(look[k])?.category !== c) look[k] = k === 'outer' ? '' : first(c);
 }
 function vFit() {
   initLook();
@@ -557,7 +557,7 @@ function vFit() {
   <div class="card"><div class="row between" style="margin-bottom:10px"><div class="wrap"><button class="chip" aria-pressed="${mode === 'doll'}" data-do="mode" data-v="doll">마네킹</button><button class="chip" aria-pressed="${mode === 'photo'}" data-do="mode" data-v="photo">내 사진</button></div><button class="link" data-do="export">이미지 저장</button></div>
   <div class="stage ${edit ? 'editing' : ''}" id="stage"><canvas id="cv" width="720" height="960" role="img" aria-label="선택한 옷을 입힌 미리보기"></canvas><div class="scan"></div></div>
   <div class="wrap" style="margin-top:10px"><button class="chip" aria-pressed="${tucked()}" data-do="tuck">상의 넣어 입기</button>${mode === 'photo' ? `<button class="chip" aria-pressed="${edit}" data-do="edit-fit">${edit ? '고치기 끝' : '옷 위치 고치기'}</button>` : ''}</div>
-  ${mode === 'photo' ? `<label class="check"><input type="checkbox" data-change="auto" ${auto ? 'checked' : ''}>몸에 맞춰 입히기</label>${auto ? `<p class="mute" id="fitnote" role="status" style="margin:4px 0 10px">${noteText()}</p>${noPhoto(w)}${edit ? `<div class="wrap">${fitItems().map(k => `<button class="chip" aria-pressed="${layer === k}" data-do="layer" data-v="${k}">${KIND[k]} 고치기</button>`).join('')}${fitItems().length ? `<button class="chip" aria-pressed="${layer === 'body'}" data-do="layer" data-v="body">몸 기준점</button>` : ''}</div>${layer === 'body' ? '<p class="mute" style="margin-top:10px">어깨, 팔꿈치, 손목, 골반, 무릎, 발목 점을 한 번만 맞춰 두면 모든 옷에 쓰여요.</p>' : ''}${fitItems().includes(layer) ? `<div class="g2" style="margin-top:14px">${[['Z0', '전체 너비'], ['Z1', '전체 길이'], ['V0', layer === 'bottom' ? '바지통' : '소매 폭']].map(([k, n]) => `<label class="f">${n}<input type="range" data-fit="${k}" min="-40" max="60" value="${find(look[layer]).fit?.[k[0]]?.[k[1]] || 0}"></label>`).join('')}</div>` : ''}<button class="link" data-do="fit-reset">처음 맞춤으로 되돌리기</button>` : ''}` : ''}` : ''}${mode === 'photo' && !auto && fitFail ? `<p role="status" class="low" style="font-size:13px;margin:4px 0 10px">${fitFail}</p>` : ''}${mode === 'photo' && !auto && !edit ? '<p class="mute">옷을 옮기려면 ‘옷 위치 고치기’를 누르세요.</p>' : ''}${mode === 'photo' && !auto && edit ? `<p class="mute" style="margin:10px 0">옷을 고른 뒤 끌어서 옮기고, 두 손가락으로 크기를 맞추세요. 위치는 옷마다 저장돼요.</p><div class="wrap">${SLOTS.filter(([k]) => w[k]).map(([k, n]) => `<button class="chip" aria-pressed="${layer === k}" data-do="layer" data-v="${k}">${n}</button>`).join('')}</div><div class="row" style="margin-top:4px"><button class="link" data-do="front">앞으로</button><button class="link" data-do="back">뒤로</button><button class="link" data-do="pos-reset">위치 초기화</button></div><div class="g2"><label class="f">너비<input type="range" data-pos="w" min="5" max="130" value="${Math.round((posOf(layer)?.w || 0.4) * 100)}"></label><label class="f">길이<input type="range" data-pos="h" min="3" max="110" value="${Math.round((posOf(layer)?.h || 0.4) * 100)}"></label></div><label class="f">진하기<input type="range" data-pos="o" min="20" max="100" value="${Math.round((posOf(layer)?.o ?? 1) * 100)}"></label>` : ''}</div>
+  ${mode === 'photo' ? `<label class="check"><input type="checkbox" data-change="auto" ${auto ? 'checked' : ''}>몸에 맞춰 입히기</label>${auto ? `<p class="mute" id="fitnote" role="status" style="margin:4px 0 10px">${noteText()}</p>${noPhoto(w)}${edit ? `<div class="wrap">${fitItems().map(k => `<button class="chip" aria-pressed="${layer === k}" data-do="layer" data-v="${k}">${KIND[k]} 고치기</button>`).join('')}${fitItems().length ? `<button class="chip" aria-pressed="${layer === 'body'}" data-do="layer" data-v="body">몸 기준점</button>` : ''}</div>${layer === 'body' ? '<p class="mute" style="margin-top:10px">어깨, 팔꿈치, 손목, 골반, 무릎, 발목 점을 한 번만 맞춰 두면 모든 옷에 쓰여요.</p>' : ''}${fitItems().includes(layer) ? `<div class="g2" style="margin-top:14px">${[['Z0', '전체 너비'], ['Z1', '전체 길이'], ...(layer === 'shoes' ? [] : [['V0', layer === 'bottom' ? '바지통' : '소매 폭']])].map(([k, n]) => `<label class="f">${n}<input type="range" data-fit="${k}" min="-40" max="60" value="${find(look[layer]).fit?.[k[0]]?.[k[1]] || 0}"></label>`).join('')}</div>` : ''}${layer === 'shoes' && fitItems().includes('shoes') ? '<button class="link" data-do="shoe-flip">신발 앞뒤 바꾸기</button> ' : ''}<button class="link" data-do="fit-reset">처음 맞춤으로 되돌리기</button>` : ''}` : ''}` : ''}${mode === 'photo' && !auto && fitFail ? `<p role="status" class="low" style="font-size:13px;margin:4px 0 10px">${fitFail}</p>` : ''}${mode === 'photo' && !auto && !edit ? '<p class="mute">옷을 옮기려면 ‘옷 위치 고치기’를 누르세요.</p>' : ''}${mode === 'photo' && !auto && edit ? `<p class="mute" style="margin:10px 0">옷을 고른 뒤 끌어서 옮기고, 두 손가락으로 크기를 맞추세요. 위치는 옷마다 저장돼요.</p><div class="wrap">${SLOTS.filter(([k]) => w[k]).map(([k, n]) => `<button class="chip" aria-pressed="${layer === k}" data-do="layer" data-v="${k}">${n}</button>`).join('')}</div><div class="row" style="margin-top:4px"><button class="link" data-do="front">앞으로</button><button class="link" data-do="back">뒤로</button><button class="link" data-do="pos-reset">위치 초기화</button></div><div class="g2"><label class="f">너비<input type="range" data-pos="w" min="5" max="130" value="${Math.round((posOf(layer)?.w || 0.4) * 100)}"></label><label class="f">길이<input type="range" data-pos="h" min="3" max="110" value="${Math.round((posOf(layer)?.h || 0.4) * 100)}"></label></div><label class="f">진하기<input type="range" data-pos="o" min="20" max="100" value="${Math.round((posOf(layer)?.o ?? 1) * 100)}"></label>` : ''}</div>
   ${mode === 'photo' ? sizeCard(w) : ''}<div class="card"><h2>옷 고르기</h2><div class="g2">${SLOTS.map(([k, c]) => `<label class="f">${c}<select data-change="slot" data-slot="${k}">${k === 'top' || k === 'bottom' ? '' : '<option value="">안 함</option>'}${S.closet.filter(i => i.category === c).map(i => opt(i, k)).join('')}${S.shop.some(i => i.category === c) ? `<optgroup label="살까 말까">${S.shop.filter(i => i.category === c).map(i => opt(i, k)).join('')}</optgroup>` : ''}</select></label>`).join('')}</div></div>
   ${h ? `<div class="card"><div class="row between"><h2 style="margin:0">배색 점수</h2><span class="score">${h.score}<small>점</small></span></div><ul>${h.why.map(x => `<li>${x}</li>`).join('')}</ul><button class="btn" style="margin-top:14px" data-do="keep">코디 저장</button></div>` : '<div class="card"><p>상의와 하의가 하나씩 있어야 코디를 볼 수 있어요.</p></div>'}
   <div class="card"><h2>코디 추천</h2>${chips('weather', ['더움', '선선', '추움'], weather)}<label class="check"><input type="checkbox" data-change="withShop" ${withShop ? 'checked' : ''}>살까 말까 한 옷도 넣기</label><button class="btn point" data-do="recommend">추천 받기</button>
@@ -636,7 +636,7 @@ function drawFlat(x, k, it) {
 }
 // ---------- 자동 맞춤 (휴대폰 안에서만 계산) ----------
 let auto = true, fitted = null, fitTried = '', fitBusy = false, fitNote = '', fitFail = '', bodyInfo = null, finder = null, dotHold = null;
-const KIND = { outer: '아우터', top: '상의', bottom: '하의' }; // 몸에 맞춰 입히는 옷
+const KIND = { outer: '아우터', top: '상의', bottom: '하의', shoes: '신발' }; // 몸에 맞춰 입히는 옷
 const fitItems = () => { const w = wear(); return order.filter(k => KIND[k] && w[k] && P[w[k].id]); };
 const meKey = () => P.me ? P.me.length + P.me.slice(-40) : '', myBody = () => S.body?.key === meKey() ? S.body.pts : null; // 직접 고친 몸 기준점은 그 전신사진에만 쓴다
 const fitKey = () => JSON.stringify([myBody(), P.me?.length, P.me?.slice(-40), S.profile, order, fitItems().map(k => { const it = find(look[k]); return [k, it.id, P[it.id].length, P[it.id].slice(-40), measure(it), it.fit, giveOf(it)]; })]);
@@ -667,7 +667,7 @@ async function cutoutOf(id) {
 async function autoFit() {
   if (tab !== 'fit' || mode !== 'photo' || !auto || !P.me || fitBusy) return;
   const key = fitKey(), ks = fitItems(); if (fitted?.key === key || fitTried === key) return;
-  if (!ks.length) { fitted = null; fitNote = '아우터, 상의, 하의에 옷 사진을 넣으면 몸에 맞춰 입혀요.'; return note(); }
+  if (!ks.length) { fitted = null; fitNote = '옷에 사진을 넣으면 몸에 맞춰 입혀요.'; return note(); }
   fitBusy = true; fitTried = key; if (!finder) { fitNote = '몸 위치를 찾는 도구를 준비하고 있어요. 처음에는 조금 걸려요.'; note(); }
   try {
     const i = await bodyOf(), own = myBody(), pts = i.pts?.map((p, k) => own?.[k] ? [...own[k], 1] : p), b = pts && Fit.body(pts, i.mask, 720, 960, S.profile);
@@ -675,8 +675,8 @@ async function autoFit() {
     else {
       const items = []; for (const k of ks) { const it = find(look[k]); items.push({ kind: k, im: await cutoutOf(it.id), m: measure(it), move: it.fit || {}, give: giveOf(it) }); }
       const r = Fit.wear(i.photo, b, items), c = canvas(720, 960); c.getContext('2d').putImageData(new ImageData(r.data, 720, 960), 0, 0);
-      fitted = { key, c, handles: { ...r.handles, body: Object.fromEntries(JOINTS.map(k => [k, [pts[k][0], pts[k][1]]])) } };
-      fitNote = r.failed.length ? `${r.failed.map(k => KIND[k]).join(', ')} 모양을 읽지 못했어요. 펼쳐서 찍은 사진인지, 배경이 지워졌는지 확인해 주세요.` : DRAG_NOTE;
+      fitted = { key, c, failed: r.failed, handles: { ...r.handles, body: Object.fromEntries(JOINTS.map(k => [k, [pts[k][0], pts[k][1]]])) } };
+      const cloth = r.failed.filter(k => k !== 'shoes'); fitNote = [cloth.length ? `${cloth.map(k => KIND[k]).join(', ')} 모양을 읽지 못했어요. 펼쳐서 찍은 사진인지, 배경이 지워졌는지 확인해 주세요.` : '', !r.failed.includes('shoes') ? '' : b.feet ? '신발을 발에 맞추지 못해 사진 그대로 얹었어요. 두 짝을 나란히 놓고 바로 위에서 찍어 주세요.' : '전신사진에 발끝까지 나와 있지 않아 신발을 맞추지 못했어요.'].filter(Boolean).join(' ') || DRAG_NOTE;
     }
   } catch (e) { console.warn(e); fitted = null; if (finder) fitNote = '옷을 맞추다가 문제가 생겼어요. 옷이나 전신사진을 바꿔서 다시 해 보세요.'; else { auto = false; fitFail = '몸에 맞춰 입히기를 준비하지 못해 껐어요. 처음 한 번은 인터넷이 필요해요. 연결한 뒤 다시 켜 주세요.'; } }
   fitBusy = false;
@@ -690,7 +690,7 @@ const note = () => { const n = $('#fitnote'); if (n) n.textContent = noteText();
 function drawFitted(x, dots = edit) {
   const bare = dots && layer === 'body', w = wear(); // 기준점을 고칠 때는 옷을 벗긴 사진을 보여 준다
   if (bare && bodyInfo?.photo) x.putImageData(new ImageData(bodyInfo.photo, 720, 960), 0, 0); else x.drawImage(fitted.c, 0, 0);
-  for (const k of order) if (!bare && w[k] && !fitItems().includes(k) && P[w[k].id]) drawFlat(x, k, w[k]);
+  for (const k of order) if (!bare && k === 'shoes' && w[k] && P[w[k].id] && fitted.failed?.includes(k)) drawFlat(x, k, w[k]);
   if (!dots) return;
   for (const p of Object.values(fitted.handles[layer] || {})) { x.beginPath(); x.arc(p[0], p[1], 10, 0, 7); x.fillStyle = '#ffffffd9'; x.fill(); x.lineWidth = 4; x.strokeStyle = '#b5482a'; x.stroke(); }
 }
@@ -892,6 +892,7 @@ const act = {
   layer: v => { layer = v; render(); },
   tuck: () => { const a = order.indexOf('top'), b = order.indexOf('bottom'); [order[a], order[b]] = [order[b], order[a]]; render(); scan(); },
   front: () => shift(1), back: () => shift(-1),
+  'shoe-flip': () => { const it = find(look.shoes); if (!it) return; it.fit = { ...it.fit, X: [it.fit?.X?.[0] ? 0 : 1, 0] }; save(); render(); },
   'fit-reset': () => { if (layer === 'body') { if (!myBody()) return toast('고친 점이 없어요'); S.body = null; save(); return render(); } const it = find(look[layer]); if (!it?.fit) return toast('고친 점이 없어요'); delete it.fit; save(); render(); },
   'pos-reset': () => { const it = find(look[layer]); delete it.pos; save(); render(); },
   weather: v => { weather = v; recs = null; render(); },
@@ -901,7 +902,7 @@ const act = {
     if (S.outfits.some(o => SLOTS.every(([k]) => o.ids[k] === look[k]) && o.order.join() === order.join())) return toast('이미 저장한 코디예요');
     const w = wear(); S.outfits.unshift({ id: uid(), ids: { ...look }, order: [...order], names: SLOTS.map(([k]) => w[k]?.name).filter(Boolean), score: harmony(w, S.profile.tone).score, date: today() }); save(); render(); toast('코디를 저장했어요');
   },
-  'use-saved': v => { const o = S.outfits.find(x => x.id === v); if (SLOTS.some(([k]) => o.ids[k] && !find(o.ids[k]))) return toast('옷장에서 삭제된 옷이 있어 입힐 수 없어요'); look = { ...o.ids }; order = [...o.order]; showLook(); },
+  'use-saved': v => { const o = S.outfits.find(x => x.id === v); if (SLOTS.some(([k]) => o.ids[k] && !find(o.ids[k]))) return toast('옷장에서 삭제된 옷이 있어 입힐 수 없어요'); look = Object.fromEntries(SLOTS.map(([k]) => [k, o.ids[k] || ''])); order = [...o.order]; showLook(); },
   'del-saved': v => { const n = S.outfits.findIndex(x => x.id === v), [o] = S.outfits.splice(n, 1); save(); render(); toast('코디를 삭제했어요', () => { S.outfits.splice(n, 0, o); save(); render(); }); },
   export: () => { const on = auto && mode === 'photo' && !!fitted && fitItems().length > 0, c = canvas(720, 960); if (on) drawFitted(c.getContext('2d'), false); (on ? c : $('#cv')).toBlob(b => download(b, `fitmatch-${today()}.png`)); },
   settings: () => sheet(`<div class="sheet">${top_('백업·설정')}<p class="mute">데이터는 이 브라우저에만 있어요. 브라우저 데이터를 지우면 함께 사라지니 가끔 백업해 두세요. 백업 파일에는 사진과 신체 치수가 들어 있어요.</p><button class="btn" data-do="backup">백업 파일 저장</button><button class="btn line" data-do="restore">백업 불러오기</button><button class="btn line" data-do="clear-sample">예시 옷 지우기</button><button class="btn line bad" data-do="wipe">모든 데이터 지우기</button><div class="row between"><span class="mute">버전 ${APP_VERSION}</span><span><button class="link" data-do="update-check">새 버전 확인</button><button class="link" data-do="update-force">앱 파일 다시 받기</button></span></div><p class="mute">화면이 예전 그대로면 ‘앱 파일 다시 받기’를 누르세요. 옷과 사진은 지워지지 않아요.</p></div>`),
